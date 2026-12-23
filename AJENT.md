@@ -6,6 +6,7 @@
 > 3. **ALWAYS update this file at the end of every session** (update *Current Status*, *Key Decisions*, *Gotchas / Notes*, and append a new row/entry to *Session Log*).
 > 4. Keep `TODO.md` checkboxes in sync with actual completed work.
 > 5. Note: This file is intentionally named `AJENT.md` per project owner request.
+> 6. **Pacing rule**: Build **milestone-by-milestone** — pause and check in with the project owner after each milestone instead of batching an entire phase in one turn.
 
 ---
 
@@ -161,6 +162,7 @@ Do **not** break or rename any of these:
 *Confirmed pre-build decisions (2026-12-23)*:
 - **Backend**: Python (FastAPI) + Pydantic v2 + SQLAlchemy 2.0 (sync)
 - **Database**: SQLite locally (`twiggy.db`) / Postgres on Neon in prod (use JSON columns for `allergens` for portability)
+- **Auth Storage**: Credentials live directly in **`users`** (`email`, `password_hash`, `is_eval_user`) — **no separate `auth` or `auth_tokens` table** (Phase 3 uses stateless signed JWT Bearer tokens via `JWT_SECRET_KEY`/`HS256`; `revoked_tokens` optional later if server-side logout is needed).
 - **MCP Server**: Official `mcp` Python SDK (Streamable HTTP mounted at `/mcp` inside FastAPI — single service/deploy)
 - **LLM / Agent**: Gemini (`gemini-2.5-flash`) primary; Groq (`llama-3.3-70b-versatile`) optional fallback via `LLM_PROVIDER`
 - **Frontend (Genie)**: React + Vite (TypeScript + Tailwind)
@@ -216,8 +218,8 @@ Do **not** break or rename any of these:
 
 ## 9. Current Status
 
-- **Current Phase**: **Phase 1 — Complete** (Ready to start **Phase 2 — Database & Data Modeling**!)
-- **Environment**: `.venv` created (Python 3.14.8) with `pandas`, `numpy`, `matplotlib`, `seaborn`, `jupyterlab`, `nbconvert`, `nbformat`, `ipykernel` + kernelspec `twiggy-venv`.
+- **Current Phase**: **Phase 2 — Complete** (Ready to start **Phase 3 — Commerce Backend API**!)
+- **Environment**: `.venv` (Python 3.14.8) with Jupyter/data stack + `SQLAlchemy 2.1.10`, `pydantic 2.14.4`, `python-dotenv 1.2.4`, `pytest 9.2.0`; local `twiggy.db` seeded (`120` restaurants, `3,000` dishes).
 - **Repo / Remote**: `https://github.com/rahul-patil-10r/Twiggy-Ai-assistance-.git` (`main`)
 - **Live URL**: Not yet deployed
 - **Eval Metrics**: Not yet run
@@ -234,3 +236,5 @@ Do **not** break or rename any of these:
 | 1b | 2026-12-23 | Phase 1 (Design) | Clarified prompt-injection attacks and agreed on the **3-layer defense rule** (Backend = real lock written once; MCP = strict doorway without hijackable `address` param + untrusted data label; LLM prompt = UX/text safety). Added explicit session alert rule to remind the user during Phases 4, 5, and 6. | Finish **Phase 1** repo/stack lock or continue reviewing `data_analysis.ipynb`. |
 | 1c | 2026-12-23 | Phase 1 (Guide) | Updated `TODO.md` + `todo.html` with all 23 data constraints, Safe-Swap cross-cuisine fallback, IST `within_open_hours` / `ENFORCE_OPEN_HOURS=false` rule, and smart location UX. Created [`STUDY_GUIDE.md`](file:///Users/rahulpatil/Acciojob%20Hackathon/STUDY_GUIDE.md) covering the **3–4 day roadmap**, architecture, MCP, 3-Layer Defense, ask-vs-act logic, evals, and walkthrough cheat sheet. | Lock 4 pre-build decisions, init public GitHub repo, and kick off **Phase 2**. |
 | 1d | 2026-12-23 | Phase 1 (Setup & Lock) | Created `.gitignore` (ignoring `.env`, `.venv/`, `STUDY_GUIDE.md`, `todo.html`, `TODO.md`), `.env.example`, `.env`, and starter `README.md`; pushed initial commit `c11a620` to `https://github.com/rahul-patil-10r/Twiggy-Ai-assistance-.git`. Locked all 4 pre-build decisions in `AJENT.md`: Tech Stack (FastAPI + Pydantic v2 + SQLAlchemy sync, SQLite/Neon Postgres, official MCP Python SDK, Gemini `gemini-2.5-flash`, React + Vite, Railway/Fly.io + Vercel), MVP single-restaurant cart policy (multi-restaurant split ordering deferred to bonus backlog), all 5 `confirmation_id` rules (10m TTL quote refresh, single-use, `user_id`, `cart_hash`, `high_value_confirmed` > ₹2,000), and Bonus picks (**Safe-Swap Engine**, **Late-Night Mode + IST demo clock**, **Hinglish**). Added **Budget Meal Plans** to bonus backlog. Verified Swiggy/Zomato live MCP status (keep Twiggy dataset for hidden tests). **Phase 1 complete.** | Start **Phase 2** next session (DB schema, SQLAlchemy/Pydantic models, idempotent seed script). |
+| 2 | 2026-12-23 | Phase 2 (Database & Data Modeling) | Agreed monorepo architecture (`backend/app/{config,db,models,schemas,utils,api,tools,mcp_server,agent}`, `backend/scripts/seed.py`, `backend/tests/`, `frontend/`, `evals/`). Installed `SQLAlchemy 2.1.10`, `pydantic 2.14.4`, `python-dotenv 1.2.4`, `pytest 9.2.0` cleanly on Python 3.14.8. Built `config.py`, `db.py` (SQLite FK pragma + Postgres URL normalization), `models.py` (all 11 tables incl. `order_confirmations`, JSON `allergens`, no `UNIQUE(restaurant_id, name)` on `dishes`, `spice_level` 0–5 check, unique `orders.confirmation_id`), `schemas.py` (Pydantic v2 bounds + diet/allergen/city normalizers), `seed.py` (validated idempotent upsert), `pyproject.toml`, and `backend/tests/test_db_seed.py`. Seeded `twiggy.db` twice with identical verified counts (`120` restaurants, `3,000` dishes, `9` closed, `12` late-night, `430` `spice_level=0`, `62` `nonveg` egg traps, `R001`=`Chaat Hub 1`, `D0001`=`Mysore Masala Dosa`). **6/6 pytest tests passed (2.25s).** | Start **Phase 3 — Commerce Backend API** (FastAPI auth, profile, `POST /api/eval/token`, search/ETA, cart/orders, status simulator). |
+| 2b | 2026-12-23 | Phase 2 (DB Review & Clarification) | Reviewed `users` / `user_profiles` in `models.py` and inspected `twiggy.db` via `sqlite3` (all 11 tables confirmed). Documented auth design: **no separate `auth`/`auth_tokens` table** — credentials live in `users` (`email`, `password_hash`, `is_eval_user`) and Phase 3 will use stateless signed JWT Bearer tokens (`JWT_SECRET_KEY`/`HS256`). Added milestone-by-milestone **pacing rule** (stop & check in after each milestone). | Push Phase 2 to GitHub (optional), then start **Phase 3 — Milestone 1** (Auth & Profile endpoints). |
