@@ -1,0 +1,134 @@
+"""FastAPI request and response schemas for authentication & profile endpoints."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+
+from backend.app.database.schemas import (
+    DietLiteral,
+    UserProfileSchema,
+    normalize_allergens,
+    normalize_city,
+)
+
+
+class SignUpRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str | None = Field(default=None, max_length=120)
+    city: str = "Bengaluru"
+    address_text: str = ""
+    lat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    lng: float | None = Field(default=None, ge=-180.0, le=180.0)
+    diet: DietLiteral = "nonveg"
+    allergens: list[str] = Field(default_factory=list)
+    default_budget: int | None = Field(default=None, gt=0)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalize_email(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
+
+    @field_validator("full_name", mode="before")
+    @classmethod
+    def _clean_full_name(cls, v):
+        if isinstance(v, str):
+            stripped = v.strip()
+            return stripped or None
+        return v
+
+    @field_validator("city", mode="before")
+    @classmethod
+    def _clean_city(cls, v):
+        return normalize_city(v) if isinstance(v, str) else v
+
+    @field_validator("diet", mode="before")
+    @classmethod
+    def _lower_diet(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
+
+    @field_validator("allergens", mode="before")
+    @classmethod
+    def _clean_allergens(cls, v):
+        return normalize_allergens(v)
+
+    @model_validator(mode="after")
+    def _validate_coord_pair(self):
+        if (self.lat is None) != (self.lng is None):
+            raise ValueError("lat and lng must be provided together.")
+        return self
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalize_email(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    user_id: str
+    email: EmailStr
+    profile: UserProfileSchema
+
+
+class ProfileUpdateRequest(BaseModel):
+    full_name: str | None = Field(default=None, max_length=120)
+    city: str | None = None
+    address_text: str | None = None
+    lat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    lng: float | None = Field(default=None, ge=-180.0, le=180.0)
+    diet: DietLiteral | None = None
+    allergens: list[str] | None = None
+    default_budget: int | None = Field(default=None, gt=0)
+
+    @field_validator("full_name", mode="before")
+    @classmethod
+    def _clean_full_name(cls, v):
+        if isinstance(v, str):
+            stripped = v.strip()
+            return stripped or None
+        return v
+
+    @field_validator("city", mode="before")
+    @classmethod
+    def _clean_city(cls, v):
+        if isinstance(v, str):
+            cleaned = normalize_city(v)
+            if not cleaned:
+                raise ValueError("city cannot be blank.")
+            return cleaned
+        return v
+
+    @field_validator("diet", mode="before")
+    @classmethod
+    def _lower_diet(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
+
+    @field_validator("allergens", mode="before")
+    @classmethod
+    def _clean_allergens(cls, v):
+        if v is None:
+            return []
+        return normalize_allergens(v)
+
+    @model_validator(mode="after")
+    def _validate_updates(self):
+        fields = self.model_fields_set
+        if "city" in fields and self.city is None:
+            raise ValueError("city cannot be null.")
+        if "diet" in fields and self.diet is None:
+            raise ValueError("diet cannot be null.")
+        if "address_text" in fields and self.address_text is None:
+            raise ValueError("address_text cannot be null.")
+        if "lat" in fields or "lng" in fields:
+            if self.lat is None or self.lng is None:
+                raise ValueError("lat and lng must be provided together as non-null numbers.")
+        return self

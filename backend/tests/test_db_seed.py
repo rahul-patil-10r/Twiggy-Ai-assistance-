@@ -11,8 +11,8 @@ from sqlalchemy import create_engine, event, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
-from backend.app.db import init_db
-from backend.app.models import (
+from backend.app.database.db import init_db
+from backend.app.database.models import (
     Cart,
     CartItem,
     ChatMessage,
@@ -25,7 +25,7 @@ from backend.app.models import (
     User,
     UserProfile,
 )
-from backend.app.schemas import (
+from backend.app.database.schemas import (
     DishRecord,
     EvalTokenRequest,
     is_dish_allowed_for_diet,

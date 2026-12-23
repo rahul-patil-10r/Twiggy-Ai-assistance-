@@ -17,7 +17,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from backend.app.models import DietEnum, OrderStatusEnum, VegTypeEnum
+from backend.app.database.models import DietEnum, OrderStatusEnum, VegTypeEnum
 
 DietLiteral = Literal["veg", "jain", "eggetarian", "nonveg"]
 VegTypeLiteral = Literal["veg", "egg", "nonveg"]

@@ -14,9 +14,9 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.app.config import settings
-from backend.app.db import SessionLocal, engine, init_db
-from backend.app.models import Dish, Restaurant
-from backend.app.schemas import DishRecord, RestaurantRecord
+from backend.app.database.db import SessionLocal, engine, init_db
+from backend.app.database.models import Dish, Restaurant
+from backend.app.database.schemas import DishRecord, RestaurantRecord
 
 
 def load_json(path: Path) -> list[dict]:

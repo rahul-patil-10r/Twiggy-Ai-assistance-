@@ -19,11 +19,19 @@ def _get_bool(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _get_csv_tuple(name: str, default: str) -> tuple[str, ...]:
+    raw = os.getenv(name, default)
+    return tuple(item.strip() for item in raw.split(",") if item.strip())
+
+
 @dataclass(frozen=True)
 class Settings:
     app_env: str = os.getenv("APP_ENV", "development")
     database_url: str = os.getenv("DATABASE_URL", f"sqlite:///{PROJECT_ROOT / 'twiggy.db'}")
     data_dir: Path = PROJECT_ROOT / "Data"
+    cors_origins: tuple[str, ...] = _get_csv_tuple(
+        "CORS_ORIGINS", "http://localhost:3000,http://localhost:5173"
+    )
 
     # Auth
     jwt_secret_key: str = os.getenv("JWT_SECRET_KEY", "change-me-to-a-long-random-secret")

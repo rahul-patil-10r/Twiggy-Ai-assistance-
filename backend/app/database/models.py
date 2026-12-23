@@ -27,7 +27,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from backend.app.db import Base
+from backend.app.database.db import Base
 
 
 def utcnow() -> datetime:

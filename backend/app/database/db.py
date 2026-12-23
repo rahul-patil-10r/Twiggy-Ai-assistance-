@@ -58,6 +58,6 @@ def get_db() -> Generator[Session, None, None]:
 
 def init_db(target_engine: Engine | None = None) -> None:
     """Create all tables defined on Base.metadata (idempotent)."""
-    from backend.app import models  # noqa: F401 — ensure models are registered
+    from backend.app.database import models  # noqa: F401 — ensure models are registered
 
     Base.metadata.create_all(bind=target_engine or engine)
