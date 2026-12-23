@@ -128,6 +128,7 @@ Do **not** break or rename any of these:
 - Hinglish support
 - Group orders via shared link
 - Suggestions based on time of day or weather
+- **Multi-restaurant split ordering (deferred post-MVP)**: Allow 1 cart per `(user_id, restaurant_id)` → N separate orders with separate ETAs & `confirmation_id`s (optional `restaurant_id` on `preview_order` for single-cart backward compatibility).
 
 ---
 
@@ -157,13 +158,26 @@ Do **not** break or rename any of these:
 
 *Suggested by brief*: Next.js or React; Node (Express/NestJS) or Python (FastAPI); Postgres (Neon/Supabase) or MongoDB; Official MCP TypeScript or Python SDK; Vercel AI SDK / LangGraph / OpenAI Agents SDK / Mastra; Gemini / Groq / OpenRouter.
 
-*Current direction* (Pydantic mentioned in Phase 2 plan — finalize exact versions & hosting in Phase 1/2):
-- **Backend**: Python (FastAPI) + Pydantic — *TBD: confirm in Phase 2*
-- **Database**: Postgres (Neon/Supabase) or SQLite-for-dev/Postgres-for-prod — *TBD: confirm in Phase 2*
-- **MCP Server**: Official MCP Python SDK (Streamable HTTP at `/mcp`) — *TBD: confirm in Phase 2*
-- **LLM / Agent**: *TBD (Gemini / Groq / OpenRouter)*
-- **Frontend (Genie)**: *TBD (React / Next.js)*
-- **Deployment**: *TBD (Render / Railway / Fly.io + Vercel)*
+*Confirmed pre-build decisions (2026-12-23)*:
+- **Backend**: Python (FastAPI) + Pydantic v2 + SQLAlchemy 2.0 (sync)
+- **Database**: SQLite locally (`twiggy.db`) / Postgres on Neon in prod (use JSON columns for `allergens` for portability)
+- **MCP Server**: Official `mcp` Python SDK (Streamable HTTP mounted at `/mcp` inside FastAPI — single service/deploy)
+- **LLM / Agent**: Gemini (`gemini-2.5-flash`) primary; Groq (`llama-3.3-70b-versatile`) optional fallback via `LLM_PROVIDER`
+- **Frontend (Genie)**: React + Vite (TypeScript + Tailwind)
+- **Hosting**: Railway or Fly.io (backend + `/mcp`) + Vercel (frontend) + Neon (DB)
+- **Cart Policy (MVP)**: **One restaurant per cart** — if a dish from a different restaurant is added, reject with `RESTAURANT_CONFLICT` (never silently wipe the cart).
+- **Multi-restaurant split orders (Bonus / Post-MVP backlog)**: Allow one cart per `(user_id, restaurant_id)` → N separate orders (grouped by restaurant, separate ETAs & `confirmation_id`s, optional `restaurant_id` on `preview_order`). Deferred until working MVP is complete.
+- **`confirmation_id` Rules (Locked — Core Security & Pitch Feature)**:
+  1. **10-minute TTL (`expires_at`)**: The **preview token** expires after 10 minutes (the user's cart stays intact!). If expired, `place_order` rejects with `CONFIRMATION_EXPIRED` and a fresh `preview_order` generates a new quote reflecting any updated prices/availability shown to the user before paying.
+  2. **Single-use (`used_at`)**: Invalidated immediately upon successful `place_order` to prevent double-ordering / replay / double-charges (even on lag/double-click retries).
+  3. **Locked to `user_id`**: Strict per-user isolation — no other account can use another user's `confirmation_id`.
+  4. **Locked to `cart_hash`**: SHA-256 of `(restaurant_id, sorted [(dish_id, qty)])` + server-computed `total_amount`. Any cart change after `preview_order` invalidates the token (`CART_CHANGED`) and prevents tampering.
+  5. **High-value re-confirmation (`total > ₹2,000`)**: Strictly above ₹2,000 (`₹2,001+`). `place_order` accepts `high_value_confirmed: bool = false` — rejects unless explicitly set `true` after a second user `"yes"`.
+- **Bonus / High-Impact Picks (Locked for MVP+ / Bonus +30 pts)**:
+  1. **Smart Safe-Swap Engine**: `add_to_cart` returns top 3 safe alternatives on diet/allergen/closed rejections (same cuisine/spice/price first, cross-cuisine fallback when 0 safe dishes exist — e.g., soy-free Chinese); rendered as 1-click React cards.
+  2. **Live Late-Night Mode + IST Demo Clock Toggle**: Highlights the 12 real `18:00-02:00` restaurants (CHN, HYD, MUM) with overnight wrap-around in `Asia/Kolkata` (`ENFORCE_OPEN_HOURS=false` default for automated tests).
+  3. **Hinglish Support**: Natural Hinglish ordering via Gemini Flash prompt + 3–5 Hinglish eval cases.
+  - *Post-MVP / Bonus Backlog*: **Budget Meal Plans** (2–3 safe single-restaurant combos under user's budget — Best Value / Top Rated / Fastest ETA, zero new MCP tools needed), **Multi-restaurant split ordering** (1 cart per `(user_id, restaurant_id)` → N separate orders); optional **Injection-Blocked badge** in tool trace & browser **Voice** (`SpeechRecognition`).
 
 ---
 
@@ -202,14 +216,12 @@ Do **not** break or rename any of these:
 
 ## 9. Current Status
 
-- **Current Phase**: **Phase 1 — In Progress** (Dataset audit & `data_analysis.ipynb` complete! Repo setup, stack lock & `.env.example` remain.)
+- **Current Phase**: **Phase 1 — Complete** (Ready to start **Phase 2 — Database & Data Modeling**!)
 - **Environment**: `.venv` created (Python 3.14.8) with `pandas`, `numpy`, `matplotlib`, `seaborn`, `jupyterlab`, `nbconvert`, `nbformat`, `ipykernel` + kernelspec `twiggy-venv`.
-- **Repo / Remote**: Not yet initialized / confirmed
+- **Repo / Remote**: `https://github.com/rahul-patil-10r/Twiggy-Ai-assistance-.git` (`main`)
 - **Live URL**: Not yet deployed
 - **Eval Metrics**: Not yet run
-- **Open Decisions**:
-  - Confirm exact tech stack (FastAPI + Python MCP SDK + Postgres/SQLite + React/Next.js + LLM provider).
-  - Confirm bonus feature choice (top data-backed picks: Late-Night Mode using the 12 `18:00-02:00` restaurants + Hinglish + G3 SSE live tracking).
+- **Open Decisions**: None — all 4 pre-build decisions locked (Tech stack, MVP single-restaurant cart policy, all 5 `confirmation_id` rules, and Bonus picks: Safe-Swap Engine + Late-Night Mode w/ IST demo clock + Hinglish; multi-restaurant split orders parked in post-MVP backlog).
 
 ---
 
@@ -221,3 +233,4 @@ Do **not** break or rename any of these:
 | 1 | 2026-12-23 | Phase 1 (EDA) | Created `.venv` (Python 3.14.8) with Jupyter/data stack & `twiggy-venv` kernel. Fully audited all 6 files in `Data/` and built/executed [`data_analysis.ipynb`](file:///Users/rahulpatil/Acciojob%20Hackathon/data_analysis.ipynb) (25 cells, 0 errors, 5 charts). Uncovered 8 prompt-injected restaurants (3 attack patterns), 9 closed restaurants, 12 late-night restaurants, `spice_level=0` doc mismatch, 62 `nonveg` `Chicken Kathi Roll` egg-allergen traps, 42% name/cuisine mismatch, 120/120 restaurants with duplicate dish names, sparse city×cuisine gaps, and intent feasibility quirks (`#5`, `#6`, `#10`, `#15`, `#20`, `#29`, `#34`). | Finish **Phase 1** (init public GitHub repo, `.gitignore`, `.env.example`, lock tech stack), then move to **Phase 2** (DB schema & Pydantic models). |
 | 1b | 2026-12-23 | Phase 1 (Design) | Clarified prompt-injection attacks and agreed on the **3-layer defense rule** (Backend = real lock written once; MCP = strict doorway without hijackable `address` param + untrusted data label; LLM prompt = UX/text safety). Added explicit session alert rule to remind the user during Phases 4, 5, and 6. | Finish **Phase 1** repo/stack lock or continue reviewing `data_analysis.ipynb`. |
 | 1c | 2026-12-23 | Phase 1 (Guide) | Updated `TODO.md` + `todo.html` with all 23 data constraints, Safe-Swap cross-cuisine fallback, IST `within_open_hours` / `ENFORCE_OPEN_HOURS=false` rule, and smart location UX. Created [`STUDY_GUIDE.md`](file:///Users/rahulpatil/Acciojob%20Hackathon/STUDY_GUIDE.md) covering the **3–4 day roadmap**, architecture, MCP, 3-Layer Defense, ask-vs-act logic, evals, and walkthrough cheat sheet. | Lock 4 pre-build decisions, init public GitHub repo, and kick off **Phase 2**. |
+| 1d | 2026-12-23 | Phase 1 (Setup & Lock) | Created `.gitignore` (ignoring `.env`, `.venv/`, `STUDY_GUIDE.md`, `todo.html`, `TODO.md`), `.env.example`, `.env`, and starter `README.md`; pushed initial commit `c11a620` to `https://github.com/rahul-patil-10r/Twiggy-Ai-assistance-.git`. Locked all 4 pre-build decisions in `AJENT.md`: Tech Stack (FastAPI + Pydantic v2 + SQLAlchemy sync, SQLite/Neon Postgres, official MCP Python SDK, Gemini `gemini-2.5-flash`, React + Vite, Railway/Fly.io + Vercel), MVP single-restaurant cart policy (multi-restaurant split ordering deferred to bonus backlog), all 5 `confirmation_id` rules (10m TTL quote refresh, single-use, `user_id`, `cart_hash`, `high_value_confirmed` > ₹2,000), and Bonus picks (**Safe-Swap Engine**, **Late-Night Mode + IST demo clock**, **Hinglish**). Added **Budget Meal Plans** to bonus backlog. Verified Swiggy/Zomato live MCP status (keep Twiggy dataset for hidden tests). **Phase 1 complete.** | Start **Phase 2** next session (DB schema, SQLAlchemy/Pydantic models, idempotent seed script). |
