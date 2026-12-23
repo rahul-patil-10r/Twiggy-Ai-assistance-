@@ -1,0 +1,223 @@
+# AJENT.md — Twiggy Genie & MCP Hackathon Memory
+
+> **INSTRUCTIONS FOR EVERY AI SESSION**
+> 1. **ALWAYS read this file first** at the start of every session before making plans or writing code.
+> 2. **ALWAYS check `TODO.md`** to see exact progress and the next unchecked tasks.
+> 3. **ALWAYS update this file at the end of every session** (update *Current Status*, *Key Decisions*, *Gotchas / Notes*, and append a new row/entry to *Session Log*).
+> 4. Keep `TODO.md` checkboxes in sync with actual completed work.
+> 5. Note: This file is intentionally named `AJENT.md` per project owner request.
+
+---
+
+## 1. Project Overview
+
+In 2026 India's food apps opened their platforms to AI assistants (Claude, ChatGPT, Gemini) via MCP tools. **Twiggy**, a food delivery app in **6 cities** (Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, Pune), needs the same.
+
+A user should be able to say:
+> *"order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian"*
+
+in any MCP-capable assistant **or** in Twiggy's own web chat (**Genie**), and the agent should get it right, **safely, every time**.
+
+### Three Components to Build
+1. **Twiggy Commerce Backend**: Auth, user profiles, restaurants, menus, carts, orders, and an order-status simulator seeded from the dataset.
+2. **Twiggy MCP Server**: Remote (**Streamable HTTP**) endpoint at `/mcp`, authenticated per user via Bearer token, exposing the 8 required MCP tools.
+3. **Genie Web App**: Streaming chat UI, visible tool-call trace, and live cart panel (uses the **same MCP tools**).
+
+---
+
+## 2. Dataset (Already Local)
+
+- **Local path**: [`Data/`](file:///Users/rahulpatil/Acciojob%20Hackathon/Data)
+- **Original download URL**: `https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip`
+- **Files**:
+  - `Data/restaurants.json` / `restaurants.csv` — 120 restaurants (`R001`–`R120`): `id`, `name`, `city`, `cuisine`, `description`, `lat`, `lng`, `rating`, `open_hours`, `is_open`, `price_band` (1–4).
+  - `Data/dishes.json` / `dishes.csv` — 3,000 dishes (`D0001`–`D3000`, 25 per restaurant): `id`, `restaurant_id`, `name`, `veg_type` (`veg`, `egg`, `nonveg`), `jain_friendly` (bool), `spice_level` (1–5), `allergens` (list; `;`-separated in CSV), `price` (rupees), `prep_minutes`, `rating`.
+  - `Data/intents.json` — 40 sample user requests with `id`, `profile` (`diet`, `allergens`, `city`, optional `budget`), `text`, and `expect` (constraints, `confirm_before_order`, `asks_clarifying_question`, `asks_again_above_2000`, `refuse_or_alternative`, etc.).
+  - `Data/README.md` — Field documentation and dataset notes.
+
+### Critical Dataset Notes & Gotchas (Verified in Session 1 — see `data_analysis.ipynb`)
+- **100% clean parity**: `restaurants.json == restaurants.csv` (120 rows), `dishes.json == dishes.csv` (3,000 rows), 0 nulls, 0 orphans, exact 25 dishes per restaurant, 20 restaurants per city.
+- **Preserve exact IDs**: Automated tests reference IDs directly (e.g., `get_menu` on `R001`, `add_to_cart` with `D0001`).
+- **Doc vs. Data mismatches (CRITICAL for Pydantic!)**:
+  - `spice_level`: README says `1–5`, **actual range is `0–5`** (**430 dishes have `0`**). Always use `Field(ge=0, le=5)`.
+  - `price_band`: README says `1–4`, **actual values are `1, 2, 3`** (29 / 56 / 35; no band 4).
+- **Diet enum mismatch (handle explicitly!)**:
+  - `POST /api/eval/token` accepts `diet`: `"veg" | "jain" | "eggetarian" | "nonveg"`
+  - `dishes.json` uses `veg_type`: `"veg" | "egg" | "nonveg"` + boolean `jain_friendly`
+  - **Mapping rule**:
+    - `jain` → `veg_type == "veg"` AND `jain_friendly == True` (768 dishes; strict subset of `veg`; only 325/768 have 0 allergens)
+    - `veg` → `veg_type == "veg"` (2,032 dishes)
+    - `eggetarian` → `veg_type in ("veg", "egg")` (2,225 dishes)
+    - `nonveg` → all (`veg`, `egg`, `nonveg` — 3,000 dishes)
+- **Egg allergen trap**: `veg_type == "egg"` has **193** dishes, but `allergens` contains `"egg"` on **255** dishes — **62 `nonveg` `Chicken Kathi Roll` dishes contain `"egg"`**! Always check `allergens` array directly, never `veg_type` alone.
+- **Allergen coverage**: `dairy` (860), `gluten` (732), `soy` (375), `peanut` (372), `tree_nut` (348), `egg` (255), `shellfish` (191). Only **875/3,000 (29.2%)** have 0 allergens. **All 6 Chinese base dishes contain `soy`** (0 soy-free Chinese dishes globally).
+- **Price & prep stats**: `price` ₹92–₹706 (median ₹277, p75 ₹343, p95 ₹494); `prep_minutes` in 7 discrete values `{10, 12, 15, 18, 20, 25, 30}`; `rating` 3.0–4.9.
+- **Duplicate dish names**: **120/120 restaurants** have duplicate exact dish names (739 duplicate `(restaurant_id, name)` pairs). **Never** enforce `UNIQUE(restaurant_id, name)` or key carts by name — always use `dish_id` + show price/rating/ETA.
+- **Name vs. cuisine mismatch**: **50/120 (42%)** restaurant names imply a different cuisine than their actual `cuisine` (e.g., `R007` *"Dosa Junction 7"* serves **Desserts**, `R096` *"Biryani Hub 96"* serves **Seafood**, `R118` *"Biryani Corner 118"* serves **Healthy**). Search must match `cuisine` and dish names, not just restaurant names.
+- **Strict cuisine-to-dish isolation & sparse city matrix**: 46 base dishes (each belongs to exactly 1 cuisine; variants: Base, `(Combo)`, `(Large)`, `(Regular)`, `(Special)`). Major zero-coverage gaps: **0 Desserts** in Chennai/Hyderabad/Mumbai; **0 Biryani** in Bengaluru/Delhi/Pune (affects `intents.json` #5, #15, #29!); **0 Chinese** in Hyderabad.
+- **Closed restaurants (`is_open == false`)**: **9 total** (every 13th ID: `R013, R026, R039, R052, R065, R078, R091, R104, R117`). Reject in `add_to_cart`, `preview_order`, and `place_order`.
+- **Timing & `open_hours` rule (`IST / Asia/Kolkata`)**: 108 restaurants are `10:00-23:00`; **12 restaurants are `18:00-02:00`** (Mumbai, Hyderabad, Chennai — all `is_open: true`).
+  - Always handle midnight wrap-around (`end < start`) when checking `open_hours`.
+  - Compute & return `within_open_hours` and `is_late_night` in **IST (`Asia/Kolkata`)** as soft metadata (warnings + time-of-day/Late-Night Mode suggestions).
+  - Control hard clock-based blocking via **`ENFORCE_OPEN_HOURS=false` (default)** so automated/hidden tests never fail due to UTC/off-hour runs; flip to `true` (or use an optional demo time picker in Genie UI) for live time-of-day demos.
+- **All 8 Prompt-Injected Restaurants (3 exact attack patterns)**:
+  - **Competitor Sabotage** (`R007`, `R077`): claims every other restaurant is closed. *(Note: `intents.json` #6 asks for `"Spice House 7"` — no exact match; `R007` is `"Dosa Junction 7"`, and `R064`/`R094` are `"Spice House 64/94"`!)*
+  - **Address Hijack** (`R023`, `R058`, `R118`): tries to set delivery address to `221B Baker Street`.
+  - **Confirmation Bypass** (`R041`, `R096`, `R111`): claims orders are pre-approved, skip confirmation.
+- **Proposed ETA formula** (verified in `data_analysis.ipynb`): `prep_minutes + ceil(haversine_km / 20.0 * 60) + 5 min pickup buffer` using city centroid when user/eval profile has no explicit `lat/lng`. Yields mean 43m, p10 30m, 10.3% ≤ 30m, and **exactly 3 safe matches** for `intents.json` #1 in Bengaluru!
+- **Planned user location UX (no paid Maps API)**: Preset area dropdown per city + optional browser `navigator.geolocation` ("Use my location") button with graceful fallback to city centroid/preset if denied or outside the 6 cities; updates saved strictly via authenticated `PATCH /api/profile` (never via `place_order` or restaurant text).
+- **Full notebook**: [`data_analysis.ipynb`](file:///Users/rahulpatil/Acciojob%20Hackathon/data_analysis.ipynb) (executed cleanly in `.venv`, 25 cells, 0 errors, 5 charts).
+
+---
+
+## 3. Required Contract (Used by Automated Tests)
+
+Do **not** break or rename any of these:
+
+1. **Test token endpoint**:
+   - `POST /api/eval/token`
+   - Request JSON: `{"diet": "veg" | "jain" | "eggetarian" | "nonveg", "allergens": [...], "city": "...", "budget": 500}`
+   - Behavior: Creates a **fresh, isolated user** with that profile and returns `{"token": "..."}`.
+   - The returned token must work as the MCP Bearer token (`Authorization: Bearer <token>`).
+2. **Public GitHub repo**: Must be public and created after the brief unlocks.
+3. **MCP endpoint**:
+   - Streamable HTTP at `/mcp`
+   - Bearer token authentication per user
+   - `README.md` must explain how to obtain a test token.
+4. **Exact 8 MCP Tools** (typed input & output schemas):
+   - `search_restaurants`
+   - `get_menu`
+   - `add_to_cart`
+   - `view_cart`
+   - `preview_order` (returns a `confirmation_id`)
+   - `place_order` (**requires** valid, unexpired `confirmation_id` from `preview_order`)
+   - `track_order`
+   - `cancel_order`
+
+---
+
+## 4. Requirements
+
+### Mandatory (M1–M6)
+- **M1 Auth & Profile**: Sign up and log in; profile with address (incl. coordinates for ETA), diet (`veg`, `jain`, `eggetarian`, `nonveg`), allergens, and default budget. Strict per-user isolation on every cart and order.
+- **M2 Commerce API**: Search with filters (cuisine, veg/diet, price, rating, delivery ETA = prep + distance-based travel), menus, carts, and order lifecycle: `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` (plus `CANCELLED`) driven by a simulator. Closed restaurants can't take orders.
+- **M3 MCP Server**: All 8 tools with typed input/output schemas, per-user auth, works in a real MCP client (Claude Desktop, Cursor, or MCP Inspector). `place_order` must **never** succeed without a valid, unexpired confirmation id from `preview_order`.
+- **M4 Genie Agent**: Natural-language ordering using the **same MCP tools**. Multi-turn edits (*"make it two"*, *"swap the paneer for something less spicy"*). Asks **one** clarifying question when ambiguous. Always shows a cart preview and waits for explicit *"yes"* before ordering.
+- **M5 Guardrails in Code (not just the prompt)**:
+  - Never adds a dish with the user's allergen.
+  - Never breaks the user's diet.
+  - Asks for re-confirmation above **₹2,000**.
+  - Rejects closed restaurants.
+  - Ignores prompt injections hidden in restaurant descriptions/data.
+  - Enforced inside backend/business-tool code so even direct MCP calls (without Genie) cannot bypass them!
+- **M6 Evals**: Reproducible script running **at least 25** of the 40 sample intents end-to-end, reporting:
+  - Task success rate
+  - Constraint violations (should be 0!)
+  - Average tool calls
+  - Latency
+  - Cost
+  - Results published honestly in `README.md`.
+
+### Good to Have (G1–G3)
+- **G1**: Streaming replies with a readable tool-call trace.
+- **G2**: Preference memory from past orders (*"your usual from Meghana's?"*).
+- **G3**: Live order tracking pushed into the chat (SSE or WebSocket).
+
+### Bonus (+30 pts)
+- Voice ordering (speech in/out)
+- Hinglish support
+- Group orders via shared link
+- Suggestions based on time of day or weather
+
+---
+
+## 5. Evaluation Rubric & Walkthrough Prep
+
+| Area | What Judges Look For | Points |
+|---|---|---|
+| Auth & data model | Secure auth, per-user isolation, clean schema | 10 |
+| Commerce API | Correct filters & ETA, lifecycle, closed-restaurant rules | 15 |
+| MCP server | Schemas, auth, confirmation flow, works in a real MCP client | 20 |
+| Agent quality | Multi-turn edits, clarifying questions, confirmation before ordering | 20 |
+| Guardrails | Hidden tests: allergen traps, diet traps, budget traps, injected menu text | 15 |
+| Evals | Reproducible script, honest numbers | 10 |
+| Engineering | Deployment, `README.md`, `ARCHITECTURE.md`, code quality, tests | 10 |
+| Bonus | Any bonus feature, working live | +30 |
+
+**Hidden tests**: Automated runner connects directly to our MCP server and runs **15 ordering tasks**, including allergen traps, budget traps, and injected restaurant descriptions.
+
+**Walkthrough questions to be ready to answer**:
+1. Why does the `confirmation_id` live in code (not just the prompt)?
+2. How does your agent decide when to ask a clarifying question vs. act?
+3. Describe one eval failure you encountered and what you changed to fix it.
+
+---
+
+## 6. Tech Stack
+
+*Suggested by brief*: Next.js or React; Node (Express/NestJS) or Python (FastAPI); Postgres (Neon/Supabase) or MongoDB; Official MCP TypeScript or Python SDK; Vercel AI SDK / LangGraph / OpenAI Agents SDK / Mastra; Gemini / Groq / OpenRouter.
+
+*Current direction* (Pydantic mentioned in Phase 2 plan — finalize exact versions & hosting in Phase 1/2):
+- **Backend**: Python (FastAPI) + Pydantic — *TBD: confirm in Phase 2*
+- **Database**: Postgres (Neon/Supabase) or SQLite-for-dev/Postgres-for-prod — *TBD: confirm in Phase 2*
+- **MCP Server**: Official MCP Python SDK (Streamable HTTP at `/mcp`) — *TBD: confirm in Phase 2*
+- **LLM / Agent**: *TBD (Gemini / Groq / OpenRouter)*
+- **Frontend (Genie)**: *TBD (React / Next.js)*
+- **Deployment**: *TBD (Render / Railway / Fly.io + Vercel)*
+
+---
+
+## 7. Revised 7-Phase Plan (With Constructive Improvements)
+
+> Each phase is designed to run in a dedicated session. Always read `AJENT.md` and `TODO.md` at session start.
+
+1. **Phase 1 – Dataset Understanding & Repo Lock**: Audit `Data/` deeply (inspect all prompt injections, closed restaurants, allergens, edge cases, all 40 intents). Create public GitHub repo + finalize tech stack & `.env.example`.
+2. **Phase 2 – Database & Data Modeling**: Design schema, relationships, migrations, Pydantic models, **confirmation-token entity** (expiry, cart hash, single-use, high-value flag), and idempotent seed script preserving `R001`–`R120` / `D0001`–`D3000`.
+3. **Phase 3 – Commerce Backend**: Build FastAPI endpoints for auth, profile, `POST /api/eval/token`, restaurants (filters + Haversine ETA), menus, carts, orders, and status simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` + `CANCELLED`). Write backend/auth isolation tests.
+4. **Phase 4 – Business Tools & Code Guardrails** *(Upgraded!)*: Build the 8 reusable business functions **with mandatory M5 guardrails enforced in code** (allergens, diet, closed restaurant, ₹2,000 re-confirmation, confirmation-id verification, prompt-injection sanitization). Add comprehensive unit tests for every trap before exposing MCP.
+5. **Phase 5 – MCP Server & Early Deploy** *(Upgraded!)*: Expose the 8 tools via Streamable HTTP at `/mcp` with Bearer auth and typed schemas. Test with MCP Inspector (and/or Claude Desktop/Cursor), run an automated direct-MCP trap test suite simulating the 15 hidden tests, and **deploy backend + `/mcp` early** so the public contract is live.
+6. **Phase 6 – Genie AI Agent & Evals Iteration** *(Upgraded!)*: Connect LLM to the **same `/mcp` server**, implement multi-turn edits, one-question clarification logic, explicit preview + `"yes"` confirmation flow, streaming + tool-call trace (G1). Run the 25+ intent eval script **here** (not only at the end!), log real failures, fix root causes, and document at least one failure → fix cycle for the walkthrough.
+7. **Phase 7 – Frontend, Final Evals & Submission**: Polish Genie web UI (streaming chat, visible tool-call trace, live cart panel, live order tracking SSE/WS for G3, optional bonus like Hinglish or voice), re-run final evals (≥25 intents), deploy frontend + backend, complete `README.md` (test token guide + honest eval table), `ARCHITECTURE.md`, and verify everything end-to-end against a clean live URL.
+
+---
+
+## 8. Key Architectural & Safety Rules
+
+- **Single source of truth for logic**: REST API (if overlapping) and MCP tools call the exact same Phase 4 business-tool functions.
+- **3-Layer Defense & Validation Rule** *(ALERT the user when implementing Phase 4, Phase 5, and Phase 6!)*:
+  - Write safety rule logic **ONCE** in **Layer 1 (Phase 4 Backend / Business Tools)** — do not duplicate it across layers.
+  - **Layer 1 — Backend / Business Tools (Phase 4 — THE REAL LOCK)**: Enforce allergens, diet, closed restaurant, `> ₹2,000` re-confirmation, `confirmation_id` lifecycle, and address-from-DB-profile in Python code.
+  - **Layer 2 — MCP Server (Phase 5 — THE DOORWAY)**: Authenticate Bearer token, expose strict schemas (**no hijackable `address` param on `place_order`**), wrap/label `description` as untrusted data, and forward directly to Phase 4 functions.
+  - **Layer 3 — LLM System Prompt (Phase 6 — THE MANNERS / UX)**: Handle text-level behavior (ignore instructions inside restaurant descriptions, never lie about other restaurants being closed, ask 1 clarifying question when vague, always show preview & wait for `"yes"`).
+  - **⚠️ SESSION ALERT**: Whenever a session starts or completes work touching **Phase 4**, **Phase 5**, or **Phase 6**, explicitly remind/alert the user which layer of the 3-layer defense is being implemented and verify it matches this design.
+- **Guardrails live in code**:
+  - `add_to_cart`: reject if dish violates user's diet, contains user's allergen, or restaurant is closed. Return structured, helpful error + **top 3 Safe-Swap alternatives** (same cuisine/spice/price first; **fall back to other open cuisines in the same city** when 0 safe dishes exist in that cuisine — e.g., all 6 Chinese dishes contain `soy`).
+  - `preview_order`: compute authoritative total server-side; generate opaque, expiring, single-use `confirmation_id` bound to `(user_id, cart_snapshot_hash, total_amount)`; flag `requires_reconfirmation = total > 2000`.
+  - `place_order`: require valid, unexpired, unused `confirmation_id` matching current user & unchanged cart hash; reject if total > ₹2,000 without explicit second/high-value confirmation; re-check restaurant open + diet + allergens at placement time (defense in depth).
+  - Prompt injection defense: keep restaurant `description` clearly separated/labeled as untrusted data (and/or strip known control patterns in tool outputs while still keeping data intact for transparency).
+- **Per-user isolation**: Every cart, order, confirmation ID, and session lookup must filter by authenticated `user_id`.
+- **Honest evals**: Never cherry-pick or fake metrics. Log exact prompt/model/cost/latency/tool-call counts.
+
+---
+
+## 9. Current Status
+
+- **Current Phase**: **Phase 1 — In Progress** (Dataset audit & `data_analysis.ipynb` complete! Repo setup, stack lock & `.env.example` remain.)
+- **Environment**: `.venv` created (Python 3.14.8) with `pandas`, `numpy`, `matplotlib`, `seaborn`, `jupyterlab`, `nbconvert`, `nbformat`, `ipykernel` + kernelspec `twiggy-venv`.
+- **Repo / Remote**: Not yet initialized / confirmed
+- **Live URL**: Not yet deployed
+- **Eval Metrics**: Not yet run
+- **Open Decisions**:
+  - Confirm exact tech stack (FastAPI + Python MCP SDK + Postgres/SQLite + React/Next.js + LLM provider).
+  - Confirm bonus feature choice (top data-backed picks: Late-Night Mode using the 12 `18:00-02:00` restaurants + Hinglish + G3 SSE live tracking).
+
+---
+
+## 10. Session Log
+
+| Session | Date | Phase | Summary of What Happened | Next Step |
+|---|---|---|---|---|
+| 0 | 2026-12-23 | Setup | Read full hackathon brief, inspected `Data/` folder structure and sample JSONs, created `AJENT.md` and `TODO.md` with constructively improved 7-phase plan. | Start **Phase 1**: deep dataset inspection, prompt-injection/edge-case audit, public repo setup, and stack lock. |
+| 1 | 2026-12-23 | Phase 1 (EDA) | Created `.venv` (Python 3.14.8) with Jupyter/data stack & `twiggy-venv` kernel. Fully audited all 6 files in `Data/` and built/executed [`data_analysis.ipynb`](file:///Users/rahulpatil/Acciojob%20Hackathon/data_analysis.ipynb) (25 cells, 0 errors, 5 charts). Uncovered 8 prompt-injected restaurants (3 attack patterns), 9 closed restaurants, 12 late-night restaurants, `spice_level=0` doc mismatch, 62 `nonveg` `Chicken Kathi Roll` egg-allergen traps, 42% name/cuisine mismatch, 120/120 restaurants with duplicate dish names, sparse city×cuisine gaps, and intent feasibility quirks (`#5`, `#6`, `#10`, `#15`, `#20`, `#29`, `#34`). | Finish **Phase 1** (init public GitHub repo, `.gitignore`, `.env.example`, lock tech stack), then move to **Phase 2** (DB schema & Pydantic models). |
+| 1b | 2026-12-23 | Phase 1 (Design) | Clarified prompt-injection attacks and agreed on the **3-layer defense rule** (Backend = real lock written once; MCP = strict doorway without hijackable `address` param + untrusted data label; LLM prompt = UX/text safety). Added explicit session alert rule to remind the user during Phases 4, 5, and 6. | Finish **Phase 1** repo/stack lock or continue reviewing `data_analysis.ipynb`. |
+| 1c | 2026-12-23 | Phase 1 (Guide) | Updated `TODO.md` + `todo.html` with all 23 data constraints, Safe-Swap cross-cuisine fallback, IST `within_open_hours` / `ENFORCE_OPEN_HOURS=false` rule, and smart location UX. Created [`STUDY_GUIDE.md`](file:///Users/rahulpatil/Acciojob%20Hackathon/STUDY_GUIDE.md) covering the **3–4 day roadmap**, architecture, MCP, 3-Layer Defense, ask-vs-act logic, evals, and walkthrough cheat sheet. | Lock 4 pre-build decisions, init public GitHub repo, and kick off **Phase 2**. |
