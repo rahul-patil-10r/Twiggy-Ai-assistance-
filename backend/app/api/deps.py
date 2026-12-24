@@ -42,6 +42,19 @@ def get_current_user(
     return user
 
 
+def get_optional_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User | None:
+    """Return the authenticated User when a valid Bearer header is sent, else None.
+
+    If a Bearer header IS supplied but invalid/expired, still fails strictly with 401.
+    """
+    if credentials is None:
+        return None
+    return get_current_user(credentials=credentials, db=db)
+
+
 def resolve_city_center(db: Session, city: str) -> tuple[str, float, float]:
     """Normalize a city name and return (canonical_city, avg_lat, avg_lng) from restaurants."""
     normalized = normalize_city(city)

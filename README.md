@@ -9,10 +9,12 @@ AI-powered food ordering assistant (**Genie**) and remote **MCP Server** built f
   - Dataset files live in [`Data/`](Data/) (120 restaurants, 3,000 dishes, 40 sample intents).
 - **Phase 2 — Database & Data Modeling**: Complete
   - SQLAlchemy 2.0 ORM models (11 tables, portable across SQLite & Neon Postgres), Pydantic v2 schemas/normalizers, and idempotent seeder in [`backend/app/database/`](backend/app/database/) and [`backend/scripts/seed.py`](backend/scripts/seed.py).
-- **Phase 3 — Commerce Backend API**: In Progress
-  - **Done:** Auth & Profile (`POST /api/auth/signup`, `POST /api/auth/login`, `GET/PATCH /api/profile`) with Argon2id password hashing & stateless HS256 JWT Bearer auth.
-  - **Done:** Automated test-token endpoint (`POST /api/eval/token`).
-  - **Next:** Restaurant search, menu, Haversine ETA helper, carts, orders, and status simulator.
+- **Phase 3 — Commerce Backend API**: Complete
+  - Auth & Profile (`POST /api/auth/signup`, `POST /api/auth/login`, `GET/PATCH /api/profile`) with Argon2id password hashing & stateless HS256 JWT Bearer auth.
+  - Automated test-token endpoint (`POST /api/eval/token`).
+  - Restaurant search & menu (`GET /api/restaurants`, `GET /api/restaurants/{id}/menu`) with dish-level Jain filtering, `spice_level=0`, allergen exclusion, IST `open_hours` wrap-around metadata, free-text matching `name`/`cuisine`/dishes, and Haversine ETA (`20 km/h + 5 min buffer`).
+  - Cart & order APIs (`GET/DELETE /api/cart`, `POST/PATCH/DELETE /api/cart/items`, `POST /api/orders/preview`, `POST /api/orders`, `GET /api/orders`, `GET /api/orders/{id}`, `POST /api/orders/{id}/cancel`) with per-user isolation, DB-backed `confirmation_id` lifecycle, `> ₹2,000` re-confirmation, closed-restaurant blocking, and deterministic status simulator.
+- **Next:** Phase 4 — Business Tools & Code Guardrails (8 reusable tool functions + Safe-Swap allergen/diet blockers).
 
 ## Backend Structure
 
@@ -26,15 +28,21 @@ backend/
 │   │   ├── db.py
 │   │   ├── models.py
 │   │   └── schemas.py
+│   ├── utils/               # Haversine ETA, IST open-hours, order lifecycle
+│   │   ├── geo.py
+│   │   └── order_lifecycle.py
 │   └── api/                 # Phase 3: REST routes & API schemas
 │       ├── deps.py          # Strict Bearer auth & city-center lookup
-│       ├── schemas.py       # Auth & profile request/response schemas
+│       ├── schemas.py       # API request/response schemas
 │       ├── auth.py
 │       ├── profile.py
-│       └── eval.py
+│       ├── eval.py
+│       ├── restaurants.py
+│       ├── cart.py
+│       └── orders.py
 ├── scripts/
 │   └── seed.py              # Idempotent dataset seeder (R001–R120, D0001–D3000)
-├── tests/                   # 15 passing pytest tests
+├── tests/                   # 21 passing pytest tests
 └── requirements.txt
 ```
 

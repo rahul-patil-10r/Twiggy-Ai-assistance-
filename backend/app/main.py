@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.app.api import auth, eval as eval_api, profile
+from backend.app.api import auth, cart, eval as eval_api, orders, profile, restaurants
 from backend.app.config import settings
 from backend.app.database import init_db
 
@@ -36,6 +36,9 @@ def create_app() -> FastAPI:
     application.include_router(auth.router)
     application.include_router(profile.router)
     application.include_router(eval_api.router)
+    application.include_router(restaurants.router)
+    application.include_router(cart.router)
+    application.include_router(orders.router)
     return application
 
 
