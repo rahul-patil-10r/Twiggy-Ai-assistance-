@@ -22,8 +22,8 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.app.database.db import get_db, init_db
 from backend.app.database.models import Dish, OrderConfirmation, Restaurant
-from backend.app.main import create_app
 from backend.scripts.seed import seed_database
+from backend.tests.mcp_test_utils import build_decoupled_apps, running_pair
 
 
 @pytest.fixture(scope="module")
@@ -64,25 +64,25 @@ def trap_env(seeded_db_path: Path, tmp_path: Path):
         finally:
             db.close()
 
-    app = create_app()
-    app.dependency_overrides[get_db] = _override_get_db
+    backend_app, mcp_app = build_decoupled_apps(_override_get_db)
+    backend_app.state._mcp_app = mcp_app
 
     try:
-        yield app, TestSession
+        yield backend_app, TestSession
     finally:
-        app.dependency_overrides.clear()
+        backend_app.dependency_overrides.clear()
         test_engine.dispose()
 
 
 @asynccontextmanager
 async def _running_app(app):
-    async with app.router.lifespan_context(app):
+    async with running_pair(app, app.state._mcp_app):
         yield app
 
 
 @asynccontextmanager
 async def _mcp_session(app, token: str):
-    transport = httpx2.ASGITransport(app=app)
+    transport = httpx2.ASGITransport(app=app.state._mcp_app)
     async with httpx2.AsyncClient(
         transport=transport,
         base_url="http://testserver",

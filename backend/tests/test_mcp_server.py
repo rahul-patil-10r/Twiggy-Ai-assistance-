@@ -20,9 +20,9 @@ from sqlalchemy.orm import sessionmaker
 from backend.app.config import settings
 from backend.app.database.db import get_db, init_db
 from backend.app.database.models import OrderConfirmation, User
-from backend.app.main import create_app
 from backend.app.security import create_access_token
 from backend.scripts.seed import seed_database
+from backend.tests.mcp_test_utils import build_decoupled_apps, running_pair
 
 EXPECTED_TOOLS = {
     "search_restaurants",
@@ -74,8 +74,8 @@ def mcp_app_and_session(seeded_db_path: Path, tmp_path: Path):
         finally:
             db.close()
 
-    app = create_app()
-    app.dependency_overrides[get_db] = _override_get_db
+    app, mcp_app = build_decoupled_apps(_override_get_db)
+    app.state._mcp_app = mcp_app
 
     try:
         yield app, TestSession
@@ -86,14 +86,14 @@ def mcp_app_and_session(seeded_db_path: Path, tmp_path: Path):
 
 @asynccontextmanager
 async def _running_app(app):
-    async with app.router.lifespan_context(app):
+    async with running_pair(app, app.state._mcp_app):
         yield app
 
 
 @asynccontextmanager
 async def _asgi_mcp_session(app, token: str, *, path: str = "/mcp"):
     headers = {"Authorization": f"Bearer {token}"}
-    transport = httpx2.ASGITransport(app=app)
+    transport = httpx2.ASGITransport(app=app.state._mcp_app)
     async with httpx2.AsyncClient(
         transport=transport,
         base_url="http://testserver",
@@ -163,10 +163,14 @@ async def test_mcp_auth_rejects_missing_malformed_wrong_scheme_secret_type_expir
 
     async with _running_app(app):
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
+            transport=httpx.ASGITransport(app=app.state._mcp_app),
             base_url="http://testserver",
             follow_redirects=False,
-        ) as client:
+        ) as client, httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://backend",
+            follow_redirects=False,
+        ) as backend_client:
             # Missing Authorization header
             r_missing = await client.post("/mcp", json=init_body, headers=headers_base)
             assert r_missing.status_code == 401
@@ -253,7 +257,7 @@ async def test_mcp_auth_rejects_missing_malformed_wrong_scheme_secret_type_expir
             assert r_ghost.status_code == 401
 
             # Deleted real eval user is rejected immediately
-            valid_eval_resp = await client.post(
+            valid_eval_resp = await backend_client.post(
                 "/api/eval/token",
                 json={"diet": "nonveg", "allergens": [], "city": "Bengaluru"},
             )
@@ -311,7 +315,7 @@ async def test_mcp_auth_rejects_missing_malformed_wrong_scheme_secret_type_expir
             # Valid eval token succeeds directly on BOTH /mcp and /mcp/ with NO 307 redirect
             # and exposes Mcp-Session-Id on actual CORS response
             fresh_tok = (
-                await client.post(
+                await backend_client.post(
                     "/api/eval/token",
                     json={"diet": "veg", "allergens": [], "city": "Bengaluru"},
                 )
@@ -676,9 +680,9 @@ async def test_mcp_address_hijack_param_cannot_override_profile_address(mcp_app_
 async def test_mcp_regular_login_vs_eval_token_isolation_and_authoritative_claims(
     mcp_app_and_session,
 ):
-    from backend.app.mcp_server.auth import TwiggyTokenVerifier
+    from mcp_server.auth import BackendTokenVerifier
 
-    app, TestSession = mcp_app_and_session
+    app, _TestSession = mcp_app_and_session
     async with _running_app(app):
         # 1. Create a regular user and authenticate via POST /api/auth/login
         async with httpx.AsyncClient(
@@ -710,24 +714,17 @@ async def test_mcp_regular_login_vs_eval_token_isolation_and_authoritative_claim
         # 2. Mint an isolated eval token with stricter diet (veg) and peanut allergen
         eval_token = await _mint_eval_token(app, city="Bengaluru", diet="veg", allergens=["peanut"])
 
-        # 3. Verify TwiggyTokenVerifier derives is_eval_user from DB (ignoring spoofed JWT claim)
-        def _open_db():
-            db = TestSession()
-            try:
-                yield db
-            finally:
-                db.close()
-
-        verifier = TwiggyTokenVerifier(_open_db)
+        # 3. Verify BackendTokenVerifier validates authoritatively via backend /api/profile
+        verifier = BackendTokenVerifier(app.state._mcp_app.state.backend_client)
         spoofed_regular = create_access_token(regular_user_id, is_eval_user=True)
         verified_regular = await verifier.verify_token(spoofed_regular)
         assert verified_regular is not None
         assert verified_regular.subject == regular_user_id
-        assert verified_regular.claims["is_eval_user"] is False
+        assert verified_regular.claims["diet"] == "nonveg"
 
         verified_eval = await verifier.verify_token(eval_token)
         assert verified_eval is not None
-        assert verified_eval.claims["is_eval_user"] is True
+        assert verified_eval.claims["diet"] == "veg"
         assert verified_eval.subject != regular_user_id
 
         # 4. Regular user builds a cart, previews, and places an order over /mcp

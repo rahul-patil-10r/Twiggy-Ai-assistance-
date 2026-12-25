@@ -1,4 +1,9 @@
-"""FastAPI application entrypoint for the Twiggy commerce backend."""
+"""FastAPI application entrypoint for the Twiggy commerce backend API.
+
+The remote Streamable HTTP MCP server runs as a completely separate standalone
+service (`mcp_server/main.py` on port 8001) that calls this backend over HTTP
+forwarding the caller's Bearer JWT token.
+"""
 
 from __future__ import annotations
 
@@ -8,20 +13,17 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from backend.app.api import auth, cart, eval as eval_api, orders, profile, restaurants
+from backend.app.api import auth, cart, chat, eval as eval_api, orders, profile, restaurants
 from backend.app.config import settings
 from backend.app.database import init_db
-from backend.app.mcp_server import mount_mcp_server
 from backend.app.tools.errors import ToolError
 
 
 def create_app() -> FastAPI:
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
+    async def lifespan(_app: FastAPI):
         init_db()
-        session_manager = app.state.mcp_session_manager
-        async with session_manager.run():
-            yield
+        yield
 
     application = FastAPI(title="Twiggy Commerce Backend", lifespan=lifespan)
 
@@ -31,7 +33,6 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["Mcp-Session-Id"],
     )
 
     @application.exception_handler(ToolError)
@@ -43,7 +44,7 @@ def create_app() -> FastAPI:
 
     @application.get("/health", tags=["health"])
     def health() -> dict[str, str]:
-        return {"status": "ok"}
+        return {"status": "ok", "service": "backend"}
 
     application.include_router(auth.router)
     application.include_router(profile.router)
@@ -51,8 +52,8 @@ def create_app() -> FastAPI:
     application.include_router(restaurants.router)
     application.include_router(cart.router)
     application.include_router(orders.router)
+    application.include_router(chat.router)
 
-    mount_mcp_server(application, path="/mcp")
     return application
 
 

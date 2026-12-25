@@ -172,7 +172,7 @@ class CartUpdateItemRequest(BaseModel):
 
 
 class PlaceOrderRequest(BaseModel):
-    confirmation_id: str = Field(min_length=1, max_length=64)
+    confirmation_id: str = Field(default="", max_length=64)
     high_value_confirmed: bool = False
 
 

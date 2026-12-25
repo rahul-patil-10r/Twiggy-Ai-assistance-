@@ -45,18 +45,16 @@ class Settings:
     high_value_threshold_inr: int = int(os.getenv("HIGH_VALUE_THRESHOLD_INR", "2000"))
     order_status_step_seconds: int = int(os.getenv("ORDER_STATUS_STEP_SECONDS", "15"))
 
-    # MCP Streamable HTTP server (Phase 5)
-    mcp_stateless_http: bool = _get_bool("MCP_STATELESS_HTTP", True)
-    mcp_json_response: bool = _get_bool("MCP_JSON_RESPONSE", False)
-    mcp_enable_dns_rebinding_protection: bool = _get_bool(
-        "MCP_ENABLE_DNS_REBINDING_PROTECTION", False
+    # Genie Agent -> Standalone MCP Server HTTP connection & LLM (Phase 6)
+    mcp_server_url: str = os.getenv("MCP_SERVER_URL", "http://localhost:8001/mcp")
+    mcp_client_timeout_seconds: float = float(os.getenv("MCP_CLIENT_TIMEOUT_SECONDS", "30"))
+    llm_provider: str = os.getenv("LLM_PROVIDER", "gemini")
+    gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
+    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    gemini_base_url: str = os.getenv(
+        "GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta"
     )
-    mcp_allowed_hosts: tuple[str, ...] = _get_csv_tuple(
-        "MCP_ALLOWED_HOSTS", "127.0.0.1:*,localhost:*,[::1]:*"
-    )
-    mcp_allowed_origins: tuple[str, ...] = _get_csv_tuple(
-        "MCP_ALLOWED_ORIGINS", "http://127.0.0.1:*,http://localhost:*,http://[::1]:*"
-    )
+    agent_max_tool_turns: int = int(os.getenv("AGENT_MAX_TOOL_TURNS", "8"))
 
 
 settings = Settings()

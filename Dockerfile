@@ -17,10 +17,9 @@ COPY Data /app/Data
 # Default port for Render / Railway / Fly.io (hosts override PORT automatically)
 ENV PORT=8000 \
     APP_ENV=production \
-    ENFORCE_OPEN_HOURS=false \
-    MCP_STATELESS_HTTP=true
+    ENFORCE_OPEN_HOURS=false
 
 EXPOSE 8000
 
-# Create schema + idempotently seed R001-R120 / D0001-D3000 before serving HTTP + /mcp
+# Create schema + idempotently seed R001-R120 / D0001-D3000 before serving Backend REST API
 CMD ["sh", "-c", "python -m backend.scripts.seed && exec uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
