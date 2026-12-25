@@ -12,13 +12,15 @@ from backend.app.config import PROJECT_ROOT, settings
 
 
 def _normalize_database_url(url: str) -> str:
-    """Resolve relative sqlite:///./file.db paths against PROJECT_ROOT."""
+    """Resolve relative sqlite paths and normalize Postgres URLs for psycopg3."""
     if url.startswith("sqlite:///./"):
         rel = url.removeprefix("sqlite:///./")
         return f"sqlite:///{PROJECT_ROOT / rel}"
-    # Neon / Heroku sometimes expose postgres:// instead of postgresql://
+    # Neon / Railway / Heroku expose postgres:// or postgresql:// — use psycopg3 driver
     if url.startswith("postgres://"):
-        return "postgresql://" + url.removeprefix("postgres://")
+        return "postgresql+psycopg://" + url.removeprefix("postgres://")
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url.removeprefix("postgresql://")
     return url
 
 

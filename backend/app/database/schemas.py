@@ -95,9 +95,15 @@ def normalize_city(value: str) -> str:
     return CITY_ALIASES.get(cleaned.lower(), cleaned)
 
 
+def _coerce_diet(diet: str | DietEnum) -> DietEnum:
+    if isinstance(diet, DietEnum):
+        return diet
+    return DietEnum(diet.strip().lower())
+
+
 def allowed_veg_types_for_diet(diet: str | DietEnum) -> tuple[str, ...]:
     """Return allowed dish veg_type values for a user's diet."""
-    d = DietEnum(diet)
+    d = _coerce_diet(diet)
     if d in (DietEnum.VEG, DietEnum.JAIN):
         return (VegTypeEnum.VEG.value,)
     if d == DietEnum.EGGETARIAN:
@@ -106,9 +112,10 @@ def allowed_veg_types_for_diet(diet: str | DietEnum) -> tuple[str, ...]:
 
 
 def is_dish_allowed_for_diet(veg_type: str, jain_friendly: bool, diet: str | DietEnum) -> bool:
-    """Single canonical check for diet compatibility."""
-    d = DietEnum(diet)
-    if veg_type not in allowed_veg_types_for_diet(d):
+    """Single canonical check for diet compatibility (fails closed on unknown diet)."""
+    d = _coerce_diet(diet)
+    norm_veg = veg_type.strip().lower()
+    if norm_veg not in allowed_veg_types_for_diet(d):
         return False
     if d == DietEnum.JAIN and not jain_friendly:
         return False

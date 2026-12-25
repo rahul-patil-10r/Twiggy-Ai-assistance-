@@ -45,5 +45,18 @@ class Settings:
     high_value_threshold_inr: int = int(os.getenv("HIGH_VALUE_THRESHOLD_INR", "2000"))
     order_status_step_seconds: int = int(os.getenv("ORDER_STATUS_STEP_SECONDS", "15"))
 
+    # MCP Streamable HTTP server (Phase 5)
+    mcp_stateless_http: bool = _get_bool("MCP_STATELESS_HTTP", True)
+    mcp_json_response: bool = _get_bool("MCP_JSON_RESPONSE", False)
+    mcp_enable_dns_rebinding_protection: bool = _get_bool(
+        "MCP_ENABLE_DNS_REBINDING_PROTECTION", False
+    )
+    mcp_allowed_hosts: tuple[str, ...] = _get_csv_tuple(
+        "MCP_ALLOWED_HOSTS", "127.0.0.1:*,localhost:*,[::1]:*"
+    )
+    mcp_allowed_origins: tuple[str, ...] = _get_csv_tuple(
+        "MCP_ALLOWED_ORIGINS", "http://127.0.0.1:*,http://localhost:*,http://[::1]:*"
+    )
+
 
 settings = Settings()

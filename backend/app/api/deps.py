@@ -4,12 +4,10 @@ from __future__ import annotations
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.app.database.db import get_db
-from backend.app.database.models import Restaurant, User
-from backend.app.database.schemas import normalize_city
+from backend.app.database.models import User
 from backend.app.security import InvalidTokenError, decode_access_token
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -57,30 +55,13 @@ def get_optional_user(
 
 def resolve_city_center(db: Session, city: str) -> tuple[str, float, float]:
     """Normalize a city name and return (canonical_city, avg_lat, avg_lng) from restaurants."""
-    normalized = normalize_city(city)
-    if not normalized:
+    from backend.app.tools.commerce import lookup_city_center
+    from backend.app.tools.errors import ToolError
+
+    try:
+        return lookup_city_center(db, city)
+    except ToolError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="City is required.",
-        )
-
-    row = db.execute(
-        select(
-            Restaurant.city,
-            func.avg(Restaurant.lat),
-            func.avg(Restaurant.lng),
-        )
-        .where(func.lower(Restaurant.city) == normalized.lower())
-        .group_by(Restaurant.city)
-    ).first()
-
-    if row is None:
-        supported = db.scalars(select(Restaurant.city).distinct().order_by(Restaurant.city)).all()
-        supported_label = ", ".join(supported) if supported else "none seeded"
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=f"Unsupported city '{city}'. Supported cities: {supported_label}.",
-        )
-
-    canonical_city, avg_lat, avg_lng = row
-    return canonical_city, round(float(avg_lat), 6), round(float(avg_lng), 6)
+            status_code=exc.http_status,
+            detail=exc.message,
+        ) from exc

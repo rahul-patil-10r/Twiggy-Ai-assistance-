@@ -4,21 +4,25 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from backend.app.api import auth, cart, eval as eval_api, orders, profile, restaurants
 from backend.app.config import settings
 from backend.app.database import init_db
-
-
-@asynccontextmanager
-async def lifespan(_app: FastAPI):
-    init_db()
-    yield
+from backend.app.mcp_server import mount_mcp_server
+from backend.app.tools.errors import ToolError
 
 
 def create_app() -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        init_db()
+        session_manager = app.state.mcp_session_manager
+        async with session_manager.run():
+            yield
+
     application = FastAPI(title="Twiggy Commerce Backend", lifespan=lifespan)
 
     application.add_middleware(
@@ -27,7 +31,15 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["Mcp-Session-Id"],
     )
+
+    @application.exception_handler(ToolError)
+    async def _handle_tool_error(_request: Request, exc: ToolError) -> JSONResponse:
+        body = {"detail": exc.detail_text, "code": exc.code}
+        if exc.details:
+            body.update(exc.details)
+        return JSONResponse(status_code=exc.http_status, content=body)
 
     @application.get("/health", tags=["health"])
     def health() -> dict[str, str]:
@@ -39,6 +51,8 @@ def create_app() -> FastAPI:
     application.include_router(restaurants.router)
     application.include_router(cart.router)
     application.include_router(orders.router)
+
+    mount_mcp_server(application, path="/mcp")
     return application
 
 

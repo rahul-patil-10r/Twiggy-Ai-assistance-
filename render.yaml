@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: twiggy-mcp-backend
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: ENFORCE_OPEN_HOURS
+        value: "false"
+      - key: MCP_STATELESS_HTTP
+        value: "true"
+      - key: MCP_ENABLE_DNS_REBINDING_PROTECTION
+        value: "false"
+      - key: JWT_ALGORITHM
+        value: HS256
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        value: http://localhost:3000,http://localhost:5173

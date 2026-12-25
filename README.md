@@ -14,7 +14,13 @@ AI-powered food ordering assistant (**Genie**) and remote **MCP Server** built f
   - Automated test-token endpoint (`POST /api/eval/token`).
   - Restaurant search & menu (`GET /api/restaurants`, `GET /api/restaurants/{id}/menu`) with dish-level Jain filtering, `spice_level=0`, allergen exclusion, IST `open_hours` wrap-around metadata, free-text matching `name`/`cuisine`/dishes, and Haversine ETA (`20 km/h + 5 min buffer`).
   - Cart & order APIs (`GET/DELETE /api/cart`, `POST/PATCH/DELETE /api/cart/items`, `POST /api/orders/preview`, `POST /api/orders`, `GET /api/orders`, `GET /api/orders/{id}`, `POST /api/orders/{id}/cancel`) with per-user isolation, DB-backed `confirmation_id` lifecycle, `> ₹2,000` re-confirmation, closed-restaurant blocking, and deterministic status simulator.
-- **Next:** Phase 4 — Business Tools & Code Guardrails (8 reusable tool functions + Safe-Swap allergen/diet blockers).
+- **Phase 4 — Business Tools & Code Guardrails (Layer 1)**: Complete
+  - Single-source core functions under [`backend/app/tools/`](backend/app/tools/) enforcing allergen/diet blockers (with Safe-Swap cross-cuisine fallback), closed-restaurant checks, `> ₹2,000` re-confirmation, `confirmation_id` lifecycle, DB-only delivery address integrity, and untrusted merchant text isolation.
+- **Phase 5 — Remote Streamable HTTP MCP Server (Layer 2)**: Code Complete & Locally Verified
+  - Mounted at `/mcp` (and `/mcp/`) via Official MCP Python SDK (`mcp 2.4.1`), authenticated per user via Bearer JWT (`/api/auth/login` or `POST /api/eval/token`), with all 8 required tools, typed input/output schemas, `ToolAnnotations`, and zero hijackable `address`/`user_id` inputs.
+  - Verified live in Anthropic MCP Inspector (`v2.20.0`) and **61/61 passing pytest tests** (including the 15-trap direct-MCP suite).
+  - Ready for 1-click container deploy (`Dockerfile`, `render.yaml`, `railway.json`, `psycopg3` Postgres support).
+- **Next:** Connect live deployment URL → Phase 6 (Genie AI Agent & Evals).
 
 ## Backend Structure
 
@@ -22,27 +28,16 @@ AI-powered food ordering assistant (**Genie**) and remote **MCP Server** built f
 backend/
 ├── app/
 │   ├── config.py
-│   ├── main.py              # FastAPI app (/health + mounted routers)
+│   ├── main.py              # FastAPI app (/health, REST routers, /mcp mount)
 │   ├── security.py          # Argon2id password hashing & HS256 JWT helpers
 │   ├── database/            # Phase 2: DB engine, ORM models, data schemas
-│   │   ├── db.py
-│   │   ├── models.py
-│   │   └── schemas.py
 │   ├── utils/               # Haversine ETA, IST open-hours, order lifecycle
-│   │   ├── geo.py
-│   │   └── order_lifecycle.py
-│   └── api/                 # Phase 3: REST routes & API schemas
-│       ├── deps.py          # Strict Bearer auth & city-center lookup
-│       ├── schemas.py       # API request/response schemas
-│       ├── auth.py
-│       ├── profile.py
-│       ├── eval.py
-│       ├── restaurants.py
-│       ├── cart.py
-│       └── orders.py
+│   ├── api/                 # Phase 3: REST routes & API schemas
+│   ├── tools/               # Phase 4: 8 business tools & Layer 1 guardrails
+│   └── mcp_server/          # Phase 5: Streamable HTTP /mcp server (Layer 2)
 ├── scripts/
 │   └── seed.py              # Idempotent dataset seeder (R001–R120, D0001–D3000)
-├── tests/                   # 21 passing pytest tests
+├── tests/                   # 61 passing pytest tests (incl. 15 direct-MCP traps)
 └── requirements.txt
 ```
 
@@ -78,5 +73,34 @@ curl -X POST http://localhost:8000/api/eval/token \
 ```
 
 Returns `{"token": "<jwt>"}` for a fresh, isolated eval user usable as `Authorization: Bearer <jwt>`.
+
+## Connect an MCP Client (`/mcp`)
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "url": "https://<YOUR_LIVE_HOST>/mcp",
+      "headers": {
+        "Authorization": "Bearer <TOKEN_FROM_POST_/api/eval/token_OR_LOGIN>"
+      }
+    }
+  }
+}
+```
+
+Or launch **MCP Inspector** pre-connected locally:
+
+```bash
+npx -y @modelcontextprotocol/inspector --web \
+  --transport http \
+  --server-url http://127.0.0.1:8000/mcp \
+  --header "Authorization: Bearer <TOKEN>"
+```
+
+## Deploy (Render / Railway)
+
+- Repo includes `Dockerfile`, `.dockerignore`, `render.yaml`, and `railway.json` (auto-runs idempotent `python -m backend.scripts.seed` before launching `uvicorn`).
+- Required env vars on host: `DATABASE_URL` (Neon Postgres recommended — auto-normalized to `postgresql+psycopg://`), `JWT_SECRET_KEY`, `ENFORCE_OPEN_HOURS=false`, `MCP_STATELESS_HTTP=true`, `CORS_ORIGINS`.
 
 > Never commit `.env` or secrets to Git.

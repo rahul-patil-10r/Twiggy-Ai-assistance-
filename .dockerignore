@@ -1,0 +1,32 @@
+# Git & secrets
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+
+# Virtualenvs & caches
+.venv
+venv
+env
+__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# Local databases & logs
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Local notebooks, tests & study docs
+data_analysis.ipynb
+STUDY_GUIDE.md
+TODO.md
+todo.html
+phase3_guide.html
+backend/tests
+node_modules
+.DS_Store
