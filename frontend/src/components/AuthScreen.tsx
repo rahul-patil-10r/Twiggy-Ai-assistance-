@@ -4,6 +4,7 @@ import * as api from '../api/client';
 import { ALLERGENS, CITIES, DIET_OPTIONS } from '../data/cities';
 import type { AuthResponse, Diet } from '../types';
 import { LocationPicker } from './LocationPicker';
+import { FloatingFoodBg } from './FloatingFoodBg';
 
 interface AuthScreenProps {
   onAuthenticated: (auth: AuthResponse) => void;
@@ -63,6 +64,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
 
   return (
     <div className="auth-page">
+      <FloatingFoodBg variant="auth" />
       <div className="auth-card">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <div className="brand">

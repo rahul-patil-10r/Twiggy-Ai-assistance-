@@ -115,16 +115,20 @@ a {
    ========================================================================== */
 
 .app-shell {
+  position: relative;
   display: grid;
   grid-template-columns: 244px minmax(0, 1fr) 338px;
   height: 100vh;
   overflow: hidden;
-  background: var(--bg);
+  background: linear-gradient(135deg, #FFFDF5 0%, #FFFFFF 50%, #F4FAFF 100%);
 }
 
 /* Left Sidebar */
 .sidebar-left {
-  background: var(--bg);
+  position: relative;
+  z-index: 1;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(4px);
   border-right: 1px solid var(--border);
   padding: 18px 14px 16px;
   display: flex;
@@ -317,11 +321,13 @@ a {
    ========================================================================== */
 
 .center-column {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--bg);
+  background: transparent;
 }
 
 .center-topbar {
@@ -330,7 +336,8 @@ a {
   justify-content: space-between;
   gap: 10px;
   padding: 12px 22px 6px;
-  background: var(--bg);
+  background: rgba(255, 255, 255, 0.76);
+  backdrop-filter: blur(4px);
   flex-shrink: 0;
 }
 
@@ -1200,7 +1207,10 @@ a {
    ========================================================================== */
 
 .sidebar-right {
-  background: var(--bg);
+  position: relative;
+  z-index: 1;
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(4px);
   border-left: 1px solid var(--border);
   padding: 14px;
   display: flex;
@@ -1539,6 +1549,8 @@ a {
 }
 
 .auth-page {
+  position: relative;
+  overflow: hidden;
   min-height: 100vh;
   display: flex;
   align-items: center;
@@ -1548,6 +1560,8 @@ a {
 }
 
 .auth-card {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 480px;
   background: var(--bg);
@@ -1754,5 +1768,88 @@ a {
   .mobile-bnav-btn.active {
     background: var(--yellow-soft);
     color: var(--text);
+  }
+}
+
+/* ==========================================================================
+   Animated Horizontal Floating Food Background
+   ========================================================================== */
+
+.floating-food-bg {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
+}
+
+.food-marquee-row {
+  position: absolute;
+  left: 0;
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.food-marquee-row.ltr {
+  animation-name: food-scroll-ltr;
+}
+
+.food-marquee-row.rtl {
+  animation-name: food-scroll-rtl;
+}
+
+.food-marquee-track {
+  display: flex;
+  align-items: center;
+  gap: clamp(56px, 8vw, 118px);
+  padding-right: clamp(56px, 8vw, 118px);
+  flex-shrink: 0;
+}
+
+.food-float-icon {
+  display: inline-block;
+  filter: saturate(0.95);
+  will-change: transform;
+  animation-name: food-bob;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@keyframes food-scroll-ltr {
+  from {
+    transform: translate3d(-50%, 0, 0);
+  }
+  to {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+@keyframes food-scroll-rtl {
+  from {
+    transform: translate3d(0%, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes food-bob {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(-6deg);
+  }
+  50% {
+    transform: translateY(-9px) rotate(6deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .food-marquee-row,
+  .food-float-icon {
+    animation: none;
   }
 }

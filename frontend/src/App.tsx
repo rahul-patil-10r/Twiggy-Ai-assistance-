@@ -22,6 +22,7 @@ import * as api from './api/client';
 import { AuthScreen } from './components/AuthScreen';
 import { CartPanel } from './components/CartPanel';
 import { ChatPanel } from './components/ChatPanel';
+import { FloatingFoodBg } from './components/FloatingFoodBg';
 import { GenieMascot } from './components/GenieMascot';
 import { GroupOrderModal } from './components/GroupOrderModal';
 import { LateNightDrawer } from './components/LateNightDrawer';
@@ -478,6 +479,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell">
+      <FloatingFoodBg variant="app" />
       {/* LEFT SIDEBAR */}
       <aside className={`sidebar-left ${mobileLeftOpen ? 'mobile-open' : ''}`}>
         <div className="brand-lockup">
