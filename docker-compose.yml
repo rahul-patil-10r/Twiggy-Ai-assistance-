@@ -10,6 +10,8 @@ services:
     environment:
       MCP_SERVER_URL: http://mcp_server:8001/mcp
       ENFORCE_OPEN_HOURS: "false"
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
       interval: 10s
@@ -25,7 +27,8 @@ services:
     environment:
       BACKEND_API_URL: http://backend:8000
       MCP_STATELESS_HTTP: "true"
-      CORS_ORIGINS: http://localhost:3000,http://localhost:5173
+      MCP_ENABLE_DNS_REBINDING_PROTECTION: "false"
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
     depends_on:
       backend:
         condition: service_healthy

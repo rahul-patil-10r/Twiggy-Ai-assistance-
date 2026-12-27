@@ -22,7 +22,7 @@ flowchart LR
     REST --> TOOLS["Business Tools & Guardrails\n(Layer 1: commerce.py + safety.py)"]
     ORD --> TOOLS
 
-    TOOLS --> DB[("SQLite (local) /\nNeon Postgres (prod)\n11 Normalized Tables")]
+    TOOLS --> DB[("SQLite (local) /\nNeon Postgres (prod)\n13 Portable Tables")]
 ```
 
 **Key Architectural Invariants:**
@@ -106,12 +106,12 @@ sequenceDiagram
 ```
 
 **Tamper Guarantees:**
-- **Forged / unknown ID** → `CONFIRMATION_INVALID`
-- **Expired (> 10 min TTL)** → `CONFIRMATION_EXPIRED` (cart stays intact; refresh with `preview_order`)
-- **Replayed (already used)** → `CONFIRMATION_ALREADY_USED`
-- **Different user** → `CONFIRMATION_INVALID` (strict per-user isolation)
-- **Cart modified after preview** → `CART_CHANGED` (SHA-256 `cart_hash` mismatch)
-- **Total > ₹2,000 without `high_value_confirmed=true`** → `HIGH_VALUE_RECONFIRM_REQUIRED`
+- **Forged / unknown / missing ID** → `INVALID_CONFIRMATION` (HTTP `400`)
+- **Expired (> 10 min TTL)** → `CONFIRMATION_EXPIRED` (HTTP `400`; cart stays intact; refresh with `preview_order`)
+- **Replayed (already used)** → `CONFIRMATION_ALREADY_USED` (HTTP `409`)
+- **Different user** → `CONFIRMATION_USER_MISMATCH` (HTTP `403`; strict per-user isolation)
+- **Cart modified after preview** → `CART_CHANGED` (HTTP `409`; SHA-256 `cart_hash` mismatch)
+- **Total > ₹2,000 without `high_value_confirmed=true`** → `RECONFIRMATION_REQUIRED` (HTTP `409`)
 
 ---
 
