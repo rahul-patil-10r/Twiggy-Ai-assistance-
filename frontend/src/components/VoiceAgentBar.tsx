@@ -38,6 +38,33 @@ function cleanSpeechText(raw: string): string {
     .trim();
 }
 
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((ev: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
+}
+
+function getBrowserSpeechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    SpeechRecognition?: new () => SpeechRecognitionLike;
+    webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+  };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
 export const VoiceAgentBar: React.FC<VoiceAgentBarProps> = ({
   token,
   active,
@@ -65,6 +92,8 @@ export const VoiceAgentBar: React.FC<VoiceAgentBarProps> = ({
   const audioUrlRef = useRef<string | null>(null);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const restartTimerRef = useRef<number | null>(null);
+  const browserRecRef = useRef<SpeechRecognitionLike | null>(null);
+  const serverSttReadyRef = useRef<boolean | null>(null);
 
   const mountedRef = useRef(true);
   const activeRef = useRef(active);
@@ -129,6 +158,18 @@ export const VoiceAgentBar: React.FC<VoiceAgentBarProps> = ({
   }, [stopBargeMonitor]);
 
   const stopRecording = useCallback((discard = true) => {
+    if (browserRecRef.current) {
+      const br = browserRecRef.current;
+      browserRecRef.current = null;
+      br.onresult = null;
+      br.onerror = null;
+      br.onend = null;
+      try {
+        br.abort();
+      } catch {
+        // ignore
+      }
+    }
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -227,12 +268,109 @@ export const VoiceAgentBar: React.FC<VoiceAgentBarProps> = ({
     }
   }, [stopAudioPlayback, stopBargeMonitor]);
 
+  const startBrowserListening = useCallback(() => {
+    const Ctor = getBrowserSpeechRecognitionCtor();
+    if (!Ctor) {
+      setAgentState('error');
+      setStatusText(
+        'Server STT unavailable and this browser lacks Web Speech API. Try Chrome, Edge, or Safari.',
+      );
+      return;
+    }
+
+    stopAudioPlayback();
+    stopRecording(true);
+    setStatusText('');
+
+    const recognition = new Ctor();
+    recognition.lang = langRef.current;
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    let finalTranscript = '';
+
+    recognition.onresult = (ev) => {
+      if (!mountedRef.current || !activeRef.current || pausedRef.current) return;
+      let interim = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
+        const chunk = ev.results[i][0]?.transcript ?? '';
+        if (ev.results[i].isFinal) {
+          finalTranscript += chunk;
+        } else {
+          interim += chunk;
+        }
+      }
+      const preview = (finalTranscript || interim).trim();
+      if (preview) setStatusText(`"${preview}"`);
+    };
+
+    recognition.onerror = (ev) => {
+      if (!mountedRef.current || !activeRef.current || pausedRef.current) return;
+      const errCode = ev.error ?? '';
+      if (errCode === 'no-speech' || errCode === 'aborted') {
+        return;
+      }
+      setAgentState('error');
+      setStatusText(
+        errCode === 'not-allowed'
+          ? 'Microphone permission denied. Allow mic access in browser settings.'
+          : `Browser voice recognition error: ${errCode || 'unknown'}`,
+      );
+    };
+
+    recognition.onend = () => {
+      if (browserRecRef.current === recognition) browserRecRef.current = null;
+      if (!mountedRef.current || !activeRef.current || pausedRef.current) return;
+      const text = finalTranscript.trim();
+      if (text) {
+        setStatusText(`"${text}"`);
+        setAgentState('thinking');
+        awaitingReplyRef.current = true;
+        onSendUtterance(text).catch((err) => {
+          awaitingReplyRef.current = false;
+          if (mountedRef.current && activeRef.current && !pausedRef.current) {
+            setAgentState('error');
+            setStatusText(err instanceof Error ? err.message : 'Failed to send voice message.');
+          }
+        });
+      } else if (!sendingRef.current) {
+        scheduleListen(350);
+      }
+    };
+
+    browserRecRef.current = recognition;
+    try {
+      recognition.start();
+      setAgentState('listening');
+    } catch (err) {
+      browserRecRef.current = null;
+      setAgentState('error');
+      setStatusText(err instanceof Error ? err.message : 'Could not start browser voice recognition.');
+    }
+  }, [onSendUtterance, scheduleListen, stopAudioPlayback, stopRecording]);
+
   const startListening = useCallback(async () => {
     clearRestartTimer();
     if (!mountedRef.current || !activeRef.current || pausedRef.current || sendingRef.current) return;
+
+    // Check backend STT capability once; fall back smoothly to browser Web Speech API when server lacks Whisper/numpy
+    if (serverSttReadyRef.current === null) {
+      try {
+        const status = await api.getVoiceStatus();
+        serverSttReadyRef.current = Boolean(status.stt_ready);
+      } catch {
+        serverSttReadyRef.current = false;
+      }
+      if (!mountedRef.current || !activeRef.current || pausedRef.current || sendingRef.current) return;
+    }
+
+    if (!serverSttReadyRef.current) {
+      startBrowserListening();
+      return;
+    }
+
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      setAgentState('error');
-      setStatusText('Microphone API unavailable in this browser.');
+      startBrowserListening();
       return;
     }
 
@@ -300,9 +438,18 @@ export const VoiceAgentBar: React.FC<VoiceAgentBarProps> = ({
           await onSendUtterance(text);
         } catch (err) {
           awaitingReplyRef.current = false;
+          const msg = err instanceof Error ? err.message : 'Transcription failed.';
+          // If server Whisper isn't installed (503 / missing numpy), switch seamlessly to browser SpeechRecognition
+          if (msg.includes('503') || msg.toLowerCase().includes('numpy') || msg.toLowerCase().includes('not installed')) {
+            serverSttReadyRef.current = false;
+            if (mountedRef.current && activeRef.current && !pausedRef.current) {
+              startBrowserListening();
+            }
+            return;
+          }
           if (mountedRef.current && activeRef.current && !pausedRef.current) {
             setAgentState('error');
-            setStatusText(err instanceof Error ? err.message : 'Transcription failed.');
+            setStatusText(msg);
           }
         }
       };
@@ -374,7 +521,7 @@ export const VoiceAgentBar: React.FC<VoiceAgentBarProps> = ({
             : 'Could not start microphone.';
       setStatusText(msg);
     }
-  }, [token, onSendUtterance, scheduleListen, stopAudioPlayback, stopRecording]);
+  }, [token, onSendUtterance, scheduleListen, startBrowserListening, stopAudioPlayback, stopRecording]);
 
   startListeningRef.current = startListening;
 
@@ -502,6 +649,14 @@ export const VoiceAgentBar: React.FC<VoiceAgentBarProps> = ({
   if (!active) return null;
 
   const handleOrbClick = () => {
+    if (agentState === 'listening' && browserRecRef.current) {
+      try {
+        browserRecRef.current.stop();
+      } catch {
+        // ignore
+      }
+      return;
+    }
     if (agentState === 'listening' && recorderRef.current?.state === 'recording') {
       recorderRef.current.stop();
       return;

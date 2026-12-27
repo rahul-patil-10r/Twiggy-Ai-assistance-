@@ -240,7 +240,16 @@ async def speech_to_text(
         try:
             import numpy as np
             import soundfile as sf
+        except ModuleNotFoundError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "Local Whisper STT dependencies are not installed on this server. "
+                    "Use browser speech recognition instead."
+                ),
+            ) from exc
 
+        try:
             audio_input: object = str(audio_target)
             if audio_target.suffix.lower() == ".wav":
                 samples, _sr = sf.read(str(audio_target), dtype="float32", always_2d=False)
@@ -261,6 +270,14 @@ async def speech_to_text(
             )
             text = " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
             detected_lang = getattr(info, "language", lang_hint or "en") or "en"
+        except ModuleNotFoundError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "Local Whisper STT dependencies are not installed on this server. "
+                    "Use browser speech recognition instead."
+                ),
+            ) from exc
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Whisper STT failed: {exc}") from exc
 
