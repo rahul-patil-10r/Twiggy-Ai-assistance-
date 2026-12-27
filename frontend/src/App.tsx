@@ -22,6 +22,7 @@ import * as api from './api/client';
 import { AuthScreen } from './components/AuthScreen';
 import { CartPanel } from './components/CartPanel';
 import { ChatPanel } from './components/ChatPanel';
+import { ChristmasCelebrationBg } from './components/ChristmasCelebrationBg';
 import { FloatingFoodBg } from './components/FloatingFoodBg';
 import { GenieMascot } from './components/GenieMascot';
 import { GroupOrderModal } from './components/GroupOrderModal';
@@ -44,6 +45,7 @@ import type {
 import { shouldSyncCart } from './utils/guardrails';
 
 const TOKEN_KEY = 'twiggy_genie_jwt';
+const XMAS_THEME_KEY = 'twiggy_christmas_night';
 
 type CenterView = 'chat' | 'restaurants';
 
@@ -76,6 +78,10 @@ export const App: React.FC = () => {
     return new URLSearchParams(window.location.search).get('group');
   });
   const [lateNightMode, setLateNightMode] = useState(false);
+  const [christmasNight, setChristmasNight] = useState<boolean>(
+    () => typeof window !== 'undefined' && localStorage.getItem(XMAS_THEME_KEY) === '1',
+  );
+  const [xmasBurstKey, setXmasBurstKey] = useState(0);
   const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
   const [mobileRightOpen, setMobileRightOpen] = useState(false);
 
@@ -101,6 +107,27 @@ export const App: React.FC = () => {
       document.body.classList.remove('late-night-theme');
     };
   }, [lateNightMode]);
+
+  useEffect(() => {
+    document.body.classList.toggle('christmas-night-theme', christmasNight);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(XMAS_THEME_KEY, christmasNight ? '1' : '0');
+    }
+    return () => {
+      document.body.classList.remove('christmas-night-theme');
+    };
+  }, [christmasNight]);
+
+  const toggleChristmasNight = useCallback(() => {
+    setChristmasNight((prev) => {
+      const next = !prev;
+      if (next) {
+        setXmasBurstKey((k) => k + 1);
+        showToast('success', '🎄 Merry Christmas! Festive Night theme activated.');
+      }
+      return next;
+    });
+  }, [showToast]);
 
   const refreshCart = useCallback(async (tok: string) => {
     try {
@@ -463,7 +490,14 @@ export const App: React.FC = () => {
   }
 
   if (!token || !profile) {
-    return <AuthScreen onAuthenticated={handleAuthenticated} />;
+    return (
+      <AuthScreen
+        onAuthenticated={handleAuthenticated}
+        christmasNight={christmasNight}
+        burstKey={xmasBurstKey}
+        onToggleChristmasNight={toggleChristmasNight}
+      />
+    );
   }
 
   const cartCount = multiCart?.total_item_count ?? 0;
@@ -479,7 +513,11 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell">
-      <FloatingFoodBg variant="app" />
+      {christmasNight ? (
+        <ChristmasCelebrationBg variant="app" burstKey={xmasBurstKey} />
+      ) : (
+        <FloatingFoodBg variant="app" />
+      )}
       {/* LEFT SIDEBAR */}
       <aside className={`sidebar-left ${mobileLeftOpen ? 'mobile-open' : ''}`}>
         <div className="brand-lockup">
@@ -642,6 +680,15 @@ export const App: React.FC = () => {
           </button>
 
           <div className="topbar-pills">
+            <button
+              type="button"
+              className={`top-pill xmas-toggle-pill ${christmasNight ? 'active' : ''}`}
+              onClick={toggleChristmasNight}
+              title={christmasNight ? 'Switch to bright Day theme' : 'Turn on animated Christmas Night theme'}
+            >
+              {christmasNight ? '☀️ Day' : '🎄 Xmas Night'}
+            </button>
+
             <button
               type="button"
               className="top-pill"

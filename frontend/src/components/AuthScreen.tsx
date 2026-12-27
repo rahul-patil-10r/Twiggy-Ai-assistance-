@@ -5,12 +5,21 @@ import { ALLERGENS, CITIES, DIET_OPTIONS } from '../data/cities';
 import type { AuthResponse, Diet } from '../types';
 import { LocationPicker } from './LocationPicker';
 import { FloatingFoodBg } from './FloatingFoodBg';
+import { ChristmasCelebrationBg } from './ChristmasCelebrationBg';
 
 interface AuthScreenProps {
   onAuthenticated: (auth: AuthResponse) => void;
+  christmasNight?: boolean;
+  burstKey?: number;
+  onToggleChristmasNight?: () => void;
 }
 
-export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
+export const AuthScreen: React.FC<AuthScreenProps> = ({
+  onAuthenticated,
+  christmasNight = false,
+  burstKey = 0,
+  onToggleChristmasNight,
+}) => {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -64,7 +73,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
 
   return (
     <div className="auth-page">
-      <FloatingFoodBg variant="auth" />
+      {christmasNight ? (
+        <ChristmasCelebrationBg variant="auth" burstKey={burstKey} />
+      ) : (
+        <FloatingFoodBg variant="auth" />
+      )}
+      {onToggleChristmasNight && (
+        <button
+          type="button"
+          className={`top-pill xmas-toggle-pill auth-xmas-toggle ${christmasNight ? 'active' : ''}`}
+          onClick={onToggleChristmasNight}
+        >
+          {christmasNight ? '☀️ Day' : '🎄 Xmas Night'}
+        </button>
+      )}
       <div className="auth-card">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <div className="brand">

@@ -1849,7 +1849,367 @@ a {
 
 @media (prefers-reduced-motion: reduce) {
   .food-marquee-row,
-  .food-float-icon {
+  .food-float-icon,
+  .xmas-snowflake,
+  .xmas-bulb,
+  .xmas-star,
+  .xmas-sleigh,
+  .xmas-aurora,
+  .xmas-confetti-piece {
     animation: none;
   }
+}
+
+/* ==========================================================================
+   Christmas Night Celebration Theme (1-click toggle)
+   ========================================================================== */
+
+.xmas-toggle-pill {
+  background: linear-gradient(135deg, #1E293B, #0F172A);
+  color: #FDE047;
+  border-color: rgba(250, 204, 21, 0.45);
+  font-weight: 700;
+  transition: transform 0.16s ease, box-shadow 0.2s ease;
+}
+
+.xmas-toggle-pill:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 16px rgba(239, 68, 68, 0.28);
+}
+
+.xmas-toggle-pill.active {
+  background: linear-gradient(135deg, #DC2626, #15803D);
+  color: #FFFFFF;
+  border-color: rgba(253, 224, 71, 0.7);
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.32);
+  animation: xmas-pill-glow 2.4s ease-in-out infinite;
+}
+
+.auth-xmas-toggle {
+  position: fixed;
+  top: 16px;
+  right: 18px;
+  z-index: 20;
+}
+
+.xmas-celebration-bg {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
+  background:
+    radial-gradient(circle at 18% 22%, rgba(220, 38, 38, 0.2) 0%, transparent 38%),
+    radial-gradient(circle at 82% 18%, rgba(22, 163, 74, 0.22) 0%, transparent 42%),
+    radial-gradient(circle at 50% 85%, rgba(250, 204, 21, 0.14) 0%, transparent 45%),
+    linear-gradient(180deg, #070D1B 0%, #0F1D36 52%, #0B2527 100%);
+}
+
+.xmas-aurora {
+  position: absolute;
+  inset: -15%;
+  background:
+    conic-gradient(
+      from 200deg at 50% 25%,
+      transparent 0deg,
+      rgba(34, 197, 94, 0.16) 65deg,
+      rgba(250, 204, 21, 0.11) 120deg,
+      rgba(239, 68, 68, 0.14) 175deg,
+      transparent 230deg
+    );
+  filter: blur(42px);
+  animation: aurora-pulse 9s ease-in-out infinite alternate;
+}
+
+.xmas-stars,
+.xmas-snowfall,
+.xmas-confetti-burst {
+  position: absolute;
+  inset: 0;
+}
+
+.xmas-star {
+  position: absolute;
+  border-radius: 999px;
+  background: #FEF9C3;
+  box-shadow: 0 0 8px 1px rgba(254, 240, 138, 0.85);
+  animation-name: twinkle-star;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+/* Fairy Lights String */
+.xmas-lights-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 26px;
+  z-index: 2;
+}
+
+.xmas-wire {
+  position: absolute;
+  top: 0;
+  left: -10px;
+  right: -10px;
+  height: 10px;
+  border-bottom: 2px solid rgba(148, 163, 184, 0.45);
+  border-radius: 0 0 50% 50%;
+}
+
+.xmas-bulbs {
+  position: relative;
+  display: flex;
+  justify-content: space-around;
+  align-items: flex-start;
+  padding: 5px 12px 0;
+}
+
+.xmas-bulb {
+  width: 9px;
+  height: 13px;
+  border-radius: 50% 50% 60% 60%;
+  animation: twinkle-bulb 1.6s ease-in-out infinite alternate;
+}
+
+/* Santa Sleigh flying across the sky */
+.xmas-sleigh {
+  position: absolute;
+  top: 7%;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 28px;
+  filter: drop-shadow(0 0 12px rgba(253, 224, 71, 0.65));
+  will-change: transform;
+  animation: sleigh-glide 22s linear infinite;
+}
+
+.xmas-sleigh-trail {
+  font-size: 16px;
+  opacity: 0.9;
+}
+
+/* Falling Snow */
+.xmas-snowflake {
+  position: absolute;
+  top: -24px;
+  color: #F8FAFC;
+  text-shadow: 0 0 6px rgba(226, 232, 240, 0.75);
+  will-change: transform;
+  animation-name: snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+/* Toggle-ON Confetti Burst */
+.xmas-confetti-piece {
+  position: absolute;
+  top: -20px;
+  will-change: transform, opacity;
+  animation: confetti-burst 3.2s cubic-bezier(0.2, 0.75, 0.4, 1) forwards;
+}
+
+@keyframes snow-fall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(var(--sway-x, 20px), 52vh, 0) rotate(180deg);
+  }
+  100% {
+    transform: translate3d(calc(var(--sway-x, 20px) * -0.5), 112vh, 0) rotate(360deg);
+  }
+}
+
+@keyframes twinkle-bulb {
+  0% {
+    opacity: 0.48;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes twinkle-star {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.3);
+  }
+}
+
+@keyframes sleigh-glide {
+  0% {
+    transform: translate3d(-240px, 0px, 0) rotate(-3deg);
+  }
+  25% {
+    transform: translate3d(25vw, -16px, 0) rotate(2deg);
+  }
+  50% {
+    transform: translate3d(52vw, 6px, 0) rotate(-2deg);
+  }
+  75% {
+    transform: translate3d(78vw, -14px, 0) rotate(2deg);
+  }
+  100% {
+    transform: translate3d(115vw, 0px, 0) rotate(-2deg);
+  }
+}
+
+@keyframes aurora-pulse {
+  0% {
+    opacity: 0.75;
+    transform: scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1.08) rotate(8deg);
+  }
+}
+
+@keyframes confetti-burst {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(0.9) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift-x, 30px), 88vh, 0) scale(1.15) rotate(540deg);
+  }
+}
+
+@keyframes xmas-pill-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 12px rgba(250, 204, 21, 0.28);
+  }
+  50% {
+    box-shadow: 0 0 22px rgba(239, 68, 68, 0.5), 0 0 32px rgba(34, 197, 94, 0.35);
+  }
+}
+
+/* Night Palette Overrides (scoped cleanly so bright Day theme is untouched!) */
+body.christmas-night-theme {
+  --bg: #0B1221;
+  --bg-secondary: #111C33;
+  --bg-elevated: #13203A;
+  --bg-panel: #111C33;
+  --bg-hover: rgba(255, 255, 255, 0.08);
+  --bg-input: rgba(15, 23, 42, 0.85);
+  --border: rgba(250, 204, 21, 0.2);
+  --border-strong: rgba(250, 204, 21, 0.38);
+
+  --text: #F1F5F9;
+  --text-muted: #CBD5E1;
+  --text-dim: #94A3B8;
+
+  --yellow: #FACC15;
+  --yellow-hover: #EAB308;
+  --yellow-soft: rgba(250, 204, 21, 0.16);
+  --blue-light: rgba(56, 189, 248, 0.2);
+  --blue-soft: rgba(56, 189, 248, 0.14);
+  --mint: rgba(34, 197, 94, 0.18);
+  --mint-text: #86EFAC;
+
+  color: var(--text);
+  background: #070D1B;
+}
+
+body.christmas-night-theme .app-shell,
+body.christmas-night-theme .auth-page {
+  background: transparent;
+}
+
+body.christmas-night-theme .sidebar-left,
+body.christmas-night-theme .sidebar-right {
+  background: rgba(10, 17, 34, 0.78);
+  backdrop-filter: blur(10px);
+  border-color: rgba(250, 204, 21, 0.18);
+}
+
+body.christmas-night-theme .center-topbar {
+  background: rgba(10, 17, 34, 0.62);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid rgba(250, 204, 21, 0.14);
+}
+
+body.christmas-night-theme .auth-card,
+body.christmas-night-theme .dish-card,
+body.christmas-night-theme .rec-card,
+body.christmas-night-theme .rec-rest-card,
+body.christmas-night-theme .cart-card,
+body.christmas-night-theme .cart-item,
+body.christmas-night-theme .trace-card,
+body.christmas-night-theme .tracker-card,
+body.christmas-night-theme .modal-card,
+body.christmas-night-theme .msg-bubble,
+body.christmas-night-theme .composer {
+  background: rgba(15, 25, 48, 0.84) !important;
+  backdrop-filter: blur(8px);
+  border-color: rgba(250, 204, 21, 0.22) !important;
+  color: #F1F5F9;
+}
+
+body.christmas-night-theme .chat-composer-wrap {
+  background: rgba(10, 17, 34, 0.65);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid rgba(250, 204, 21, 0.14);
+}
+
+body.christmas-night-theme .hero-banner {
+  background: linear-gradient(115deg, rgba(127, 29, 29, 0.82) 0%, rgba(15, 23, 42, 0.86) 52%, rgba(20, 83, 45, 0.82) 100%);
+  border-color: rgba(250, 204, 21, 0.42);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), 0 0 24px rgba(250, 204, 21, 0.14);
+}
+
+body.christmas-night-theme .top-pill,
+body.christmas-night-theme .top-icon-btn,
+body.christmas-night-theme .chip,
+body.christmas-night-theme .btn,
+body.christmas-night-theme .panel-tabs {
+  background: rgba(19, 32, 58, 0.85);
+  border-color: rgba(250, 204, 21, 0.24);
+  color: #F1F5F9;
+}
+
+body.christmas-night-theme .btn-primary {
+  background: linear-gradient(135deg, #FACC15, #F59E0B);
+  color: #0F172A;
+  border-color: #FDE047;
+}
+
+body.christmas-night-theme .nav-item.active,
+body.christmas-night-theme .panel-tabs button.active {
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.38), rgba(22, 163, 74, 0.38));
+  border-color: rgba(250, 204, 21, 0.45);
+  color: #FEF08A;
+}
+
+body.christmas-night-theme .voice-agent-bar {
+  background: rgba(15, 25, 48, 0.9);
+  border-color: rgba(34, 197, 94, 0.42);
+  color: #F1F5F9;
+}
+
+body.christmas-night-theme input,
+body.christmas-night-theme textarea,
+body.christmas-night-theme select {
+  background: rgba(10, 17, 34, 0.88);
+  border-color: rgba(250, 204, 21, 0.25);
+  color: #F8FAFC;
+}
+
+body.christmas-night-theme .mobile-bottom-nav {
+  background: rgba(10, 17, 34, 0.94);
+  border-top-color: rgba(250, 204, 21, 0.24);
 }
