@@ -48,6 +48,7 @@ export interface Dish {
   price: number;
   prep_minutes: number;
   rating: number;
+  image_url?: string | null;
   eta_minutes: number | null;
   is_safe_for_user: boolean | null;
   safety_issues: string[];
@@ -105,6 +106,7 @@ export interface CartItem {
   prep_minutes: number;
   quantity: number;
   line_total: number;
+  image_url?: string | null;
   is_safe_for_user: boolean | null;
   safety_issues: string[];
 }
@@ -124,6 +126,17 @@ export interface Cart {
   warnings: string[];
 }
 
+export interface MultiCart {
+  restaurant_count: number;
+  total_item_count: number;
+  combined_subtotal: number;
+  min_eta_minutes: number | null;
+  max_eta_minutes: number | null;
+  any_requires_reconfirmation: boolean;
+  high_value_threshold_inr: number;
+  carts: Cart[];
+}
+
 export interface OrderPreview {
   confirmation_id: string;
   restaurant_id: string;
@@ -137,6 +150,18 @@ export interface OrderPreview {
   delivery_address: string;
 }
 
+export interface SplitOrderPreview {
+  order_count: number;
+  combined_total: number;
+  min_eta_minutes: number;
+  max_eta_minutes: number;
+  any_requires_reconfirmation: boolean;
+  combined_requires_reconfirmation: boolean;
+  high_value_threshold_inr: number;
+  delivery_address: string;
+  previews: OrderPreview[];
+}
+
 export interface OrderItem {
   dish_id: string;
   dish_name: string;
@@ -144,6 +169,7 @@ export interface OrderItem {
   unit_price: number;
   quantity: number;
   line_total: number;
+  image_url?: string | null;
 }
 
 export interface OrderTimelineStep {
@@ -157,6 +183,7 @@ export interface Order {
   user_id: string;
   restaurant_id: string;
   restaurant_name: string;
+  split_group_id?: string | null;
   confirmation_id: string;
   status: OrderStatus;
   total_amount: number;
@@ -173,6 +200,13 @@ export interface Order {
   eta_remaining_minutes?: number;
   next_step_in_seconds?: number;
   step_seconds?: number;
+}
+
+export interface SplitOrderPlaceResponse {
+  split_group_id: string;
+  order_count: number;
+  combined_total: number;
+  orders: Order[];
 }
 
 export interface OrderListResponse {
@@ -248,4 +282,77 @@ export interface ApiErrorPayload {
     rating: number;
     reason: string;
   }>;
+}
+
+export interface GroupOrderItem {
+  id: number;
+  user_id: string;
+  member_name: string;
+  dish_id: string;
+  dish_name: string;
+  veg_type: VegType;
+  jain_friendly: boolean;
+  unit_price: number;
+  quantity: number;
+  line_total: number;
+  image_url?: string | null;
+}
+
+export interface GroupMemberSplit {
+  user_id: string;
+  member_name: string;
+  item_count: number;
+  subtotal: number;
+}
+
+export interface GroupOrder {
+  id: string;
+  code: string;
+  title: string;
+  share_path: string;
+  host_user_id: string;
+  is_host: boolean;
+  restaurant_id: string;
+  restaurant_name: string;
+  is_open: boolean;
+  status: 'OPEN' | 'ORDERED';
+  order_id: string | null;
+  item_count: number;
+  combined_total: number;
+  requires_reconfirmation: boolean;
+  high_value_threshold_inr: number;
+  items: GroupOrderItem[];
+  member_splits: GroupMemberSplit[];
+}
+
+export type WeatherCondition = 'auto' | 'rainy' | 'hot' | 'cold' | 'pleasant';
+
+export interface WeatherDishSuggestion {
+  dish_id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  cuisine: string;
+  name: string;
+  veg_type: VegType;
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  price: number;
+  prep_minutes: number;
+  rating: number;
+  image_url?: string | null;
+  eta_minutes: number;
+  weather_reason: string;
+}
+
+export interface WeatherSuggestionsResponse {
+  city: string;
+  condition: string;
+  label: string;
+  emoji: string;
+  temp_c: number;
+  headline: string;
+  source: string;
+  count: number;
+  suggestions: WeatherDishSuggestion[];
 }

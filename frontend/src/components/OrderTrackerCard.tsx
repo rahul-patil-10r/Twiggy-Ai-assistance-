@@ -1,17 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bike,
-  CheckCircle2,
-  ChefHat,
-  Clock,
+  Check,
   MapPin,
-  PackageCheck,
   Radio,
-  Receipt,
   XCircle,
 } from 'lucide-react';
 import * as api from '../api/client';
 import type { Order, OrderStatus } from '../types';
+import { DishImage } from './DishImage';
 
 interface OrderTrackerCardProps {
   token: string;
@@ -21,12 +18,12 @@ interface OrderTrackerCardProps {
   onOrderUpdated?: (order: Order) => void;
 }
 
-const STEPS: Array<{ status: OrderStatus; label: string; icon: React.ReactNode }> = [
-  { status: 'PLACED', label: 'Placed', icon: <Receipt size={11} /> },
-  { status: 'ACCEPTED', label: 'Accepted', icon: <CheckCircle2 size={11} /> },
-  { status: 'PREPARING', label: 'Preparing', icon: <ChefHat size={11} /> },
-  { status: 'OUT_FOR_DELIVERY', label: 'On the way', icon: <Bike size={11} /> },
-  { status: 'DELIVERED', label: 'Delivered', icon: <PackageCheck size={11} /> },
+const STEPS: Array<{ status: OrderStatus; label: string }> = [
+  { status: 'PLACED', label: 'Order Placed' },
+  { status: 'ACCEPTED', label: 'Accepted by Restaurant' },
+  { status: 'PREPARING', label: 'Preparing' },
+  { status: 'OUT_FOR_DELIVERY', label: 'Out for Delivery' },
+  { status: 'DELIVERED', label: 'Delivered' },
 ];
 
 export const OrderTrackerCard: React.FC<OrderTrackerCardProps> = ({
@@ -88,16 +85,13 @@ export const OrderTrackerCard: React.FC<OrderTrackerCardProps> = ({
     return (
       <div className="tracker-card">
         <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Radio size={13} color="var(--emerald)" /> Connecting live order stream for <span className="mono">{orderId.slice(0, 8)}</span>...
+          <Radio size={13} color="#16A34A" /> Connecting live stream ({orderId.slice(0, 8)})...
         </div>
       </div>
     );
   }
 
-  if (error && !order) {
-    return <div className="error-banner">{error}</div>;
-  }
-
+  if (error && !order) return <div className="error-banner">{error}</div>;
   if (!order) return null;
 
   const isCancelled = order.status === 'CANCELLED';
@@ -108,37 +102,21 @@ export const OrderTrackerCard: React.FC<OrderTrackerCardProps> = ({
 
   return (
     <div className="tracker-card">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.5, fontWeight: 700 }}>
-            <span>{order.restaurant_name}</span>
-            <span
-              className={`pill ${
-                isCancelled ? 'pill-rose' : isDelivered ? 'pill-emerald' : 'pill-accent'
-              }`}
-            >
-              {live && !isCancelled && !isDelivered && (
-                <Radio size={10} />
-              )}
-              {order.status.replace(/_/g, ' ')}
-            </span>
-          </div>
-          <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-dim)', marginTop: 2 }}>
-            Order {order.id.slice(0, 8)} · ₹{order.total_amount}
-          </div>
-        </div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <strong style={{ fontSize: 14 }}>Live Order Tracking</strong>
+        <span className={`pill ${isCancelled ? 'pill-rose' : isDelivered ? 'pill-emerald' : 'pill-emerald'}`}>
+          {!isCancelled && !isDelivered && live ? '● Live' : order.status.replace(/_/g, ' ')}
+        </span>
+      </div>
 
-        {!isCancelled && !isDelivered && (
-          <div style={{ textAlign: 'right' }}>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, fontWeight: 800, color: '#6ee7b7' }}>
-              <Clock size={13} /> ~{etaRem} min left
-            </div>
-            {order.next_step_in_seconds !== undefined && (
-              <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>
-                SSE live · next update ~{order.next_step_in_seconds}s
-              </div>
-            )}
-          </div>
+      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+        <span>
+          <strong>{order.restaurant_name}</strong> · ₹{order.total_amount}
+        </span>
+        {order.split_group_id && (
+          <span className="pill pill-indigo mono" style={{ fontSize: 9.5 }}>
+            Split #{order.split_group_id.slice(0, 5)}
+          </span>
         )}
       </div>
 
@@ -147,16 +125,13 @@ export const OrderTrackerCard: React.FC<OrderTrackerCardProps> = ({
           <XCircle size={15} /> This order was cancelled.
         </div>
       ) : (
-        <div className="tracker-steps">
+        <div className="tracker-vsteps">
           {STEPS.map((step, idx) => {
             const reached = idx <= currentIdx;
             const current = idx === currentIdx;
             return (
-              <div
-                key={step.status}
-                className={`tracker-step ${reached ? 'reached' : ''} ${current ? 'current' : ''}`}
-              >
-                <div className="tracker-dot">{step.icon}</div>
+              <div key={step.status} className={`tracker-vstep ${reached ? 'reached' : ''} ${current ? 'current' : ''}`}>
+                <span className="tracker-vdot">{reached ? <Check size={11} /> : null}</span>
                 <span>{step.label}</span>
               </div>
             );
@@ -165,36 +140,40 @@ export const OrderTrackerCard: React.FC<OrderTrackerCardProps> = ({
       )}
 
       {!compact && order.items.length > 0 && (
-        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 11.5, paddingTop: 4, borderTop: '1px solid var(--border)' }}>
           {order.items.map((item) => (
-            <div key={item.dish_id} style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>
-                {item.quantity}× {item.dish_name} <span className="mono" style={{ fontSize: 10, color: 'var(--text-dim)' }}>[{item.dish_id}]</span>
+            <div key={item.dish_id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                <DishImage src={item.image_url} alt={item.dish_name} style={{ width: 28, height: 28, borderRadius: 6, flexShrink: 0 }} />
+                <span>
+                  {item.quantity}× {item.dish_name}
+                </span>
               </span>
-              <span>₹{item.line_total}</span>
+              <strong>₹{item.line_total}</strong>
             </div>
           ))}
         </div>
       )}
 
+      {!isCancelled && !isDelivered && (
+        <div className="tracker-eta-bar">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Bike size={15} color="#0284C7" /> Estimated Delivery
+          </span>
+          <span>{etaRem} – {etaRem + 5} min</span>
+        </div>
+      )}
+
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 11, color: 'var(--text-dim)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <span style={{ fontSize: 11, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
           <MapPin size={11} /> {order.delivery_address}
         </span>
-
         {order.can_cancel && !isCancelled && !isDelivered && (
-          <button
-            type="button"
-            className="btn btn-danger btn-sm"
-            disabled={cancelling}
-            onClick={handleCancel}
-          >
-            {cancelling ? 'Cancelling...' : 'Cancel Order'}
+          <button type="button" className="btn btn-danger btn-sm" disabled={cancelling} onClick={handleCancel}>
+            {cancelling ? 'Cancelling...' : 'Cancel'}
           </button>
         )}
       </div>
-
-      {error && <div className="error-banner">{error}</div>}
     </div>
   );
 };

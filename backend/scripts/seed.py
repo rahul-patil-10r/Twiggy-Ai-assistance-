@@ -17,6 +17,7 @@ from backend.app.config import settings
 from backend.app.database.db import SessionLocal, engine, init_db
 from backend.app.database.models import Dish, Restaurant
 from backend.app.database.schemas import DishRecord, RestaurantRecord
+from backend.app.utils.dish_images import resolve_dish_image_url
 
 
 def load_json(path: Path) -> list[dict]:
@@ -75,6 +76,7 @@ def seed_database(
                     price=d.price,
                     prep_minutes=d.prep_minutes,
                     rating=d.rating,
+                    image_url=resolve_dish_image_url(d.name),
                 )
             )
 

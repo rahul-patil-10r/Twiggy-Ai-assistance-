@@ -39,6 +39,7 @@ class DishOut(BaseModel):
     price: int = Field(gt=0, description="Dish unit price in INR.")
     prep_minutes: int = Field(ge=0)
     rating: float = Field(ge=0.0, le=5.0)
+    image_url: str | None = Field(default=None, description="Local dish photograph URL.")
     eta_minutes: int | None = Field(default=None, description="Estimated delivery ETA in minutes from user profile coords.")
     is_safe_for_user: bool | None = Field(default=None, description="True if dish satisfies the authenticated user's diet and allergens.")
     safety_issues: list[str] = Field(default_factory=list, description="Reasons this dish is unsafe for the user, if any.")
@@ -57,6 +58,7 @@ class SafeAlternativeOut(BaseModel):
     price: int = Field(gt=0)
     prep_minutes: int = Field(ge=0)
     rating: float = Field(ge=0.0, le=5.0)
+    image_url: str | None = None
     eta_minutes: int | None = None
     same_restaurant: bool
     same_cuisine: bool
@@ -114,6 +116,7 @@ class CartItemOut(BaseModel):
     prep_minutes: int
     quantity: int
     line_total: int
+    image_url: str | None = None
     is_safe_for_user: bool | None = None
     safety_issues: list[str] = Field(default_factory=list)
 
@@ -133,6 +136,19 @@ class CartOut(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class MultiCartOut(BaseModel):
+    """All independent per-restaurant carts for the authenticated user."""
+
+    restaurant_count: int = 0
+    total_item_count: int = 0
+    combined_subtotal: int = 0
+    min_eta_minutes: int | None = None
+    max_eta_minutes: int | None = None
+    any_requires_reconfirmation: bool = False
+    high_value_threshold_inr: int = 2000
+    carts: list[CartOut] = Field(default_factory=list)
+
+
 class OrderPreviewOut(BaseModel):
     confirmation_id: str = Field(description="Single-use expiring token required by place_order (10-minute TTL).")
     restaurant_id: str
@@ -148,6 +164,20 @@ class OrderPreviewOut(BaseModel):
     delivery_address: str = Field(description="Read-only delivery address loaded from the authenticated user's DB profile.")
 
 
+class SplitOrderPreviewOut(BaseModel):
+    """Multi-restaurant split preview minting one independent confirmation_id per cart."""
+
+    order_count: int
+    combined_total: int
+    min_eta_minutes: int
+    max_eta_minutes: int
+    any_requires_reconfirmation: bool
+    combined_requires_reconfirmation: bool
+    high_value_threshold_inr: int
+    delivery_address: str
+    previews: list[OrderPreviewOut] = Field(default_factory=list)
+
+
 class OrderTimelineStep(BaseModel):
     status: OrderStatusEnum
     reached: bool
@@ -159,6 +189,7 @@ class OrderOut(BaseModel):
     user_id: str
     restaurant_id: str
     restaurant_name: str
+    split_group_id: str | None = None
     confirmation_id: str
     status: OrderStatusEnum
     total_amount: int
@@ -172,6 +203,15 @@ class OrderOut(BaseModel):
     can_cancel: bool
     items: list[OrderItemSchema] = Field(default_factory=list)
     timeline: list[OrderTimelineStep] = Field(default_factory=list)
+
+
+class SplitOrderPlaceOut(BaseModel):
+    """Atomically placed multi-restaurant split orders sharing a split_group_id."""
+
+    split_group_id: str
+    order_count: int
+    combined_total: int
+    orders: list[OrderOut] = Field(default_factory=list)
 
 
 class OrderListOut(BaseModel):

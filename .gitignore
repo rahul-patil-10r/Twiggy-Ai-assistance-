@@ -37,6 +37,7 @@ ENV/
 
 # Node / Frontend (React / Next.js)
 node_modules/
+*.tsbuildinfo
 .next/
 out/
 .turbo/
@@ -60,6 +61,8 @@ Thumbs.db
 *.swo
 
 # Local planning & study docs
+local_notes/
+.models/
 STUDY_GUIDE.md
 todo.html
 TODO.md

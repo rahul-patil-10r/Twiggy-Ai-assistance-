@@ -10,7 +10,7 @@ import asyncio
 import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,10 @@ from backend.app.api.schemas import (
     OrderOut,
     OrderPreviewOut,
     PlaceOrderRequest,
+    SplitOrderPlaceOut,
+    SplitOrderPlaceRequest,
+    SplitOrderPreviewOut,
+    SplitOrderPreviewRequest,
 )
 from backend.app.config import settings
 from backend.app.database.db import get_db
@@ -35,10 +39,40 @@ __all__ = ["router", "compute_cart_hash"]
 
 @router.post("/preview", response_model=OrderPreviewOut)
 def preview_order(
+    restaurant_id: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> OrderPreviewOut:
-    return tools.preview_order(db, current_user.id)
+    return tools.preview_order(db, current_user.id, restaurant_id=restaurant_id)
+
+
+@router.post("/split/preview", response_model=SplitOrderPreviewOut)
+def preview_split_orders(
+    payload: SplitOrderPreviewRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SplitOrderPreviewOut:
+    return tools.preview_split_orders(
+        db,
+        current_user.id,
+        restaurant_ids=payload.restaurant_ids if payload else None,
+    )
+
+
+@router.post("/split", response_model=SplitOrderPlaceOut, status_code=status.HTTP_201_CREATED)
+def place_split_orders(
+    payload: SplitOrderPlaceRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SplitOrderPlaceOut:
+    return tools.place_split_orders(
+        db,
+        current_user.id,
+        confirmations=[
+            (item.confirmation_id, item.high_value_confirmed)
+            for item in payload.confirmations
+        ],
+    )
 
 
 @router.post("", response_model=OrderOut, status_code=status.HTTP_201_CREATED)

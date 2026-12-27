@@ -1,42 +1,58 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Flame,
+  Bell,
+  CloudRain,
+  Leaf,
   LogOut,
   MapPin,
-  Menu,
+  MessageSquare,
   MessageSquarePlus,
   Moon,
-  ShieldCheck,
+  Package,
+  ShieldAlert,
   ShoppingBag,
-  Sparkles,
+  SlidersHorizontal,
+  Store,
   Trash2,
-  UserCog,
+  User as UserIcon,
+  Users,
+  Wallet,
 } from 'lucide-react';
 import * as api from './api/client';
 import { AuthScreen } from './components/AuthScreen';
 import { CartPanel } from './components/CartPanel';
 import { ChatPanel } from './components/ChatPanel';
+import { GenieMascot } from './components/GenieMascot';
+import { GroupOrderModal } from './components/GroupOrderModal';
 import { LateNightDrawer } from './components/LateNightDrawer';
 import { ProfileModal } from './components/ProfileModal';
+import { RestaurantsBrowser } from './components/RestaurantsBrowser';
+import { WeatherSuggestionsDrawer } from './components/WeatherSuggestionsDrawer';
 import type {
   AuthResponse,
-  Cart,
   ChatMemory,
   ChatMessage,
   ChatSessionSummary,
   Dish,
+  MultiCart,
   Order,
   ToolCallTrace,
   UserProfile,
+  WeatherSuggestionsResponse,
 } from './types';
 import { shouldSyncCart } from './utils/guardrails';
 
 const TOKEN_KEY = 'twiggy_genie_jwt';
 
+type CenterView = 'chat' | 'restaurants';
+
 export const App: React.FC = () => {
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [booting, setBooting] = useState<boolean>(() => Boolean(localStorage.getItem(TOKEN_KEY)));
+
+  const [centerView, setCenterView] = useState<CenterView>('chat');
+  const [menuRestaurantId, setMenuRestaurantId] = useState<string | null>(null);
 
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -44,18 +60,32 @@ export const App: React.FC = () => {
   const [memory, setMemory] = useState<ChatMemory | null>(null);
   const [sending, setSending] = useState(false);
 
-  const [cart, setCart] = useState<Cart | null>(null);
+  const [multiCart, setMultiCart] = useState<MultiCart | null>(null);
+  const [splitMode, setSplitMode] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
   const [rightTab, setRightTab] = useState<'cart' | 'orders'>('cart');
 
+  const [weatherInfo, setWeatherInfo] = useState<WeatherSuggestionsResponse | null>(null);
   const [showProfile, setShowProfile] = useState(false);
   const [showLateNight, setShowLateNight] = useState(false);
+  const [showWeather, setShowWeather] = useState(false);
+  const [showGroupModal, setShowGroupModal] = useState(false);
+  const [initialGroupCode, setInitialGroupCode] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('group');
+  });
   const [lateNightMode, setLateNightMode] = useState(false);
   const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
   const [mobileRightOpen, setMobileRightOpen] = useState(false);
 
   const [toast, setToast] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (initialGroupCode && token && profile) {
+      setShowGroupModal(true);
+    }
+  }, [initialGroupCode, token, profile]);
 
   const showToast = useCallback((tone: 'success' | 'error', text: string) => {
     setToast({ tone, text });
@@ -64,7 +94,6 @@ export const App: React.FC = () => {
     }, 3600);
   }, []);
 
-  // Apply Late-Night theme class on body
   useEffect(() => {
     document.body.classList.toggle('late-night-theme', lateNightMode);
     return () => {
@@ -74,8 +103,9 @@ export const App: React.FC = () => {
 
   const refreshCart = useCallback(async (tok: string) => {
     try {
-      const c = await api.getCart(tok);
-      setCart(c);
+      const c = await api.getAllCarts(tok);
+      setMultiCart(c);
+      if (c.restaurant_count > 1) setSplitMode(true);
     } catch {
       // ignore transient errors
     }
@@ -110,18 +140,21 @@ export const App: React.FC = () => {
     setBooting(true);
     Promise.all([
       api.getProfile(token),
-      api.getCart(token),
+      api.getAllCarts(token),
       api.listOrders(token),
       api.listChatSessions(token),
       api.getChatMemory(token),
+      api.getWeatherSuggestions(token, 'auto').catch(() => null),
     ])
-      .then(([prof, c, ord, sess, mem]) => {
+      .then(([prof, c, ord, sess, mem, weather]) => {
         if (!alive) return;
         setProfile(prof);
-        setCart(c);
+        setMultiCart(c);
+        if (c.restaurant_count > 1) setSplitMode(true);
         setOrders(ord.orders);
         setSessions(sess);
         setMemory(mem);
+        setWeatherInfo(weather);
       })
       .catch(() => {
         if (!alive) return;
@@ -144,6 +177,7 @@ export const App: React.FC = () => {
     setSessions([]);
     setActiveSessionId(null);
     setMessages([]);
+    setCenterView('chat');
   };
 
   const handleLogout = () => {
@@ -151,17 +185,20 @@ export const App: React.FC = () => {
     localStorage.removeItem(TOKEN_KEY);
     setToken(null);
     setProfile(null);
-    setCart(null);
+    setMultiCart(null);
+    setSplitMode(false);
     setOrders([]);
     setSessions([]);
     setActiveSessionId(null);
     setMessages([]);
     setMemory(null);
+    setWeatherInfo(null);
   };
 
   const handleSelectSession = async (sessionId: string) => {
     if (!token) return;
     setMobileLeftOpen(false);
+    setCenterView('chat');
     try {
       const detail = await api.getChatSession(token, sessionId);
       setActiveSessionId(detail.id);
@@ -175,6 +212,7 @@ export const App: React.FC = () => {
     streamAbortRef.current?.abort();
     setActiveSessionId(null);
     setMessages([]);
+    setCenterView('chat');
     setMobileLeftOpen(false);
   };
 
@@ -195,6 +233,7 @@ export const App: React.FC = () => {
 
   const handleSendMessage = async (text: string) => {
     if (!token || sending) return;
+    setCenterView('chat');
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
       role: 'user',
@@ -211,7 +250,7 @@ export const App: React.FC = () => {
       guardrail_flags: [],
       created_at: new Date().toISOString(),
       streaming: true,
-      statusText: 'Connecting to /mcp...',
+      statusText: 'Checking restaurants & safety guardrails...',
     };
 
     setMessages((prev) => [...prev, userMsg, placeholder]);
@@ -242,9 +281,7 @@ export const App: React.FC = () => {
             const tname = String(data.tool_name ?? 'tool');
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === tempAssistantId
-                  ? { ...m, statusText: `Calling MCP tool: ${tname}...` }
-                  : m,
+                m.id === tempAssistantId ? { ...m, statusText: `Calling MCP tool: ${tname}...` } : m,
               ),
             );
           } else if (eventName === 'tool_end') {
@@ -256,10 +293,7 @@ export const App: React.FC = () => {
                   : m,
               ),
             );
-            // Auto-sync live Cart & Orders immediately after MCP mutating/preview tools!
-            if (shouldSyncCart(trace.tool_name)) {
-              refreshCart(token);
-            }
+            if (shouldSyncCart(trace.tool_name)) refreshCart(token);
             if (trace.tool_name === 'place_order' || trace.tool_name === 'cancel_order') {
               refreshOrders(token);
             }
@@ -344,43 +378,84 @@ export const App: React.FC = () => {
   const handleAddDish = async (dish: Dish) => {
     if (!token) return;
     try {
-      const updated = await api.addCartItem(token, dish.dish_id, 1, 'add');
-      setCart(updated);
+      await api.addCartItem(token, dish.dish_id, 1, 'add', splitMode);
+      await refreshCart(token);
       setRightTab('cart');
+      setMobileRightOpen(true);
       showToast('success', `Added ${dish.name} [${dish.dish_id}] · ₹${dish.price}`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Could not add item.';
-      showToast('error', msg);
+      if (err instanceof api.ApiError && err.code === 'RESTAURANT_CONFLICT' && !splitMode) {
+        const keepBoth = window.confirm(
+          `${err.message}\n\nEnable Split Cart mode to keep both restaurants and place separate orders together?`,
+        );
+        if (keepBoth) {
+          try {
+            setSplitMode(true);
+            await api.addCartItem(token, dish.dish_id, 1, 'add', true);
+            await refreshCart(token);
+            setRightTab('cart');
+            showToast('success', `Split Cart enabled! Added ${dish.name} [${dish.dish_id}] · ₹${dish.price}`);
+            return;
+          } catch (retryErr) {
+            showToast('error', retryErr instanceof Error ? retryErr.message : 'Could not add split item.');
+            return;
+          }
+        }
+      }
+      showToast('error', err instanceof Error ? err.message : 'Could not add item.');
     }
   };
 
-  const handleOrderPlaced = (order: Order) => {
-    setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
+  const handleOrdersPlaced = (placedOrders: Order[], splitGroupId?: string | null) => {
+    const newIds = new Set(placedOrders.map((o) => o.id));
+    setOrders((prev) => [...placedOrders, ...prev.filter((o) => !newIds.has(o.id))]);
     refreshCart(token!);
     refreshSessionsAndMemory(token!);
-    // Inject live order tracking card right into the active chat stream (G3)!
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `track-${order.id}-${Date.now()}`,
-        role: 'assistant',
-        content: `Your order from **${order.restaurant_name}** (**₹${order.total_amount}**) is confirmed! Streaming live status updates below:`,
-        tool_calls: [],
-        created_at: new Date().toISOString(),
-        trackedOrderIds: [order.id],
-      },
-    ]);
+    if (placedOrders.length === 1) {
+      const order = placedOrders[0];
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `track-${order.id}-${Date.now()}`,
+          role: 'assistant',
+          content: `Your order from **${order.restaurant_name}** (**₹${order.total_amount}**) is confirmed! Tracking live updates below:`,
+          tool_calls: [],
+          created_at: new Date().toISOString(),
+          trackedOrderIds: [order.id],
+        },
+      ]);
+    } else if (placedOrders.length > 1) {
+      const combined = placedOrders.reduce((s, o) => s + o.total_amount, 0);
+      const groupLabel = splitGroupId ? ` (Group \`${splitGroupId.slice(0, 6)}\`)` : '';
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `track-split-${Date.now()}`,
+          role: 'assistant',
+          content: `Placed **${placedOrders.length} split orders** totaling **₹${combined}**${groupLabel}! Tracking all live below:`,
+          tool_calls: [],
+          created_at: new Date().toISOString(),
+          trackedOrderIds: placedOrders.map((o) => o.id),
+        },
+      ]);
+    }
   };
 
   const handleOrderUpdated = useCallback((updated: Order) => {
     setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
   }, []);
 
+  const handleViewRestaurantMenu = (restaurantId: string) => {
+    setMenuRestaurantId(restaurantId);
+    setCenterView('restaurants');
+    setMobileLeftOpen(false);
+  };
+
   if (booting) {
     return (
       <div className="auth-page">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-muted)' }}>
-          <Flame size={22} color="var(--accent)" /> Loading Twiggy Genie...
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontWeight: 700, fontSize: 16 }}>
+          <GenieMascot size={38} /> Loading Twiggy Genie...
         </div>
       </div>
     );
@@ -390,188 +465,358 @@ export const App: React.FC = () => {
     return <AuthScreen onAuthenticated={handleAuthenticated} />;
   }
 
-  const cartCount = cart?.item_count ?? 0;
+  const cartCount = multiCart?.total_item_count ?? 0;
+  const activeOrdersCount = orders.filter(
+    (o) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED',
+  ).length;
+  const displayName = profile.full_name || 'Foodie';
+  const initial = displayName.trim().charAt(0).toUpperCase() || 'U';
+  const shortAddress =
+    profile.address_text && profile.address_text.includes(',')
+      ? `${profile.city}, ${profile.address_text.split(',')[0].trim()}`
+      : profile.city;
 
   return (
     <div className="app-shell">
-      {/* Top Bar */}
-      <header className="topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon mobile-only"
-            onClick={() => setMobileLeftOpen((v) => !v)}
-            title="Chats"
-          >
-            <Menu size={18} />
-          </button>
-          <div className="brand">
-            <div className="brand-icon">
-              {lateNightMode ? <Moon size={18} /> : <Flame size={18} />}
+      {/* LEFT SIDEBAR */}
+      <aside className={`sidebar-left ${mobileLeftOpen ? 'mobile-open' : ''}`}>
+        <div className="brand-lockup">
+          <GenieMascot size={42} />
+          <div>
+            <div className="brand-title-row">
+              Twiggy <span className="brand-genie-pill">Genie</span>
             </div>
-            <div>
-              <div className="brand-title">Twiggy Genie</div>
-              <div className="brand-sub">
-                <ShieldCheck size={11} color="var(--emerald)" />
-                Safe AI via <span className="mono">/mcp</span>
-              </div>
-            </div>
+            <div className="brand-sub">Your AI Food Ordering Agent</div>
           </div>
         </div>
 
-        <div className="topbar-actions">
+        <nav className="nav-list" aria-label="Main navigation">
           <button
             type="button"
-            className={`btn btn-sm btn-late-night ${lateNightMode ? 'active' : ''}`}
+            className={`nav-item ${centerView === 'chat' ? 'active' : ''}`}
             onClick={() => {
-              setLateNightMode((v) => !v);
-              setShowLateNight(true);
+              setCenterView('chat');
+              setMobileLeftOpen(false);
             }}
-            title="Toggle Late-Night Mode (12 kitchens open 18:00-02:00 IST)"
           >
-            <Moon size={13} />
-            Late-Night
+            <MessageSquare size={17} /> Chat
           </button>
 
           <button
             type="button"
-            className="btn btn-sm"
-            onClick={() => setShowProfile(true)}
-            title="Edit diet, allergens, budget & smart location"
+            className={`nav-item ${centerView === 'restaurants' ? 'active' : ''}`}
+            onClick={() => {
+              setCenterView('restaurants');
+              setMobileLeftOpen(false);
+            }}
           >
-            <MapPin size={13} color="var(--accent)" />
-            {profile.city} · <span style={{ textTransform: 'capitalize' }}>{profile.diet}</span>
-            {profile.allergens.length > 0 ? ` · ${profile.allergens.length} blocked` : ''}
+            <Store size={17} /> Restaurants
           </button>
 
           <button
             type="button"
-            className="btn btn-sm mobile-only"
-            onClick={() => setMobileRightOpen((v) => !v)}
+            className={`nav-item ${rightTab === 'orders' && mobileRightOpen ? 'active' : ''}`}
+            onClick={() => {
+              setRightTab('orders');
+              setMobileRightOpen(true);
+              setMobileLeftOpen(false);
+            }}
           >
-            <ShoppingBag size={13} /> {cartCount}
+            <Package size={17} /> Orders
+            {(activeOrdersCount > 0 || orders.length > 0) && (
+              <span className="nav-badge">{activeOrdersCount || orders.length}</span>
+            )}
           </button>
 
-          <button type="button" className="btn btn-ghost btn-icon" onClick={handleLogout} title="Log out">
-            <LogOut size={16} />
+          <button
+            type="button"
+            className="nav-item"
+            onClick={() => {
+              setShowProfile(true);
+              setMobileLeftOpen(false);
+            }}
+          >
+            <UserIcon size={17} /> My Profile
+          </button>
+
+          <button
+            type="button"
+            className="nav-item"
+            onClick={() => {
+              setShowProfile(true);
+              setMobileLeftOpen(false);
+            }}
+          >
+            <SlidersHorizontal size={17} /> Preferences
+          </button>
+        </nav>
+
+        {/* Light Blue User Profile Card */}
+        <div className="profile-card-blue">
+          <div className="profile-card-head">
+            <div className="avatar-circle">{initial}</div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {displayName}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 3 }}>
+                <MapPin size={12} /> {profile.city}
+              </div>
+            </div>
+          </div>
+          <div className="profile-card-rows">
+            <div className="profile-card-row">
+              <Leaf size={14} color="#16A34A" />
+              <span>
+                <strong>Diet:</strong>{' '}
+                <span style={{ textTransform: 'capitalize' }}>{profile.diet}</span>
+              </span>
+            </div>
+            <div className="profile-card-row">
+              <ShieldAlert size={14} color="#DC2626" />
+              <span>
+                <strong>Allergens:</strong>{' '}
+                {profile.allergens.length > 0 ? profile.allergens.join(', ') : 'None'}
+              </span>
+            </div>
+            <div className="profile-card-row">
+              <Wallet size={14} color="#D97706" />
+              <span>
+                <strong>Default Budget:</strong>{' '}
+                {profile.default_budget ? `₹${profile.default_budget}` : 'Any'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Recent Chats & Logout */}
+        <div className="session-section">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              Chats
+            </span>
+            <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '2px 6px' }} onClick={handleNewChat} title="New chat">
+              <MessageSquarePlus size={14} /> New
+            </button>
+          </div>
+          <div className="session-list">
+            {sessions.slice(0, 6).map((s) => (
+              <div
+                key={s.id}
+                className={`session-item ${activeSessionId === s.id ? 'active' : ''}`}
+                onClick={() => handleSelectSession(s.id)}
+                role="button"
+                tabIndex={0}
+              >
+                <span className="session-item-title">{s.title}</span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  style={{ padding: 2 }}
+                  onClick={(e) => handleDeleteSession(s.id, e)}
+                  title="Delete chat"
+                >
+                  <Trash2 size={11} />
+                </button>
+              </div>
+            ))}
+          </div>
+          <button type="button" className="btn btn-sm" style={{ width: '100%' }} onClick={handleLogout}>
+            <LogOut size={13} /> Log out
           </button>
         </div>
-      </header>
+      </aside>
 
-      {/* Main 3-Pane Workspace */}
-      <div className="workspace">
-        {/* Left Sidebar: Chat Sessions & Profile Summary */}
-        <aside className={`sidebar-left ${mobileLeftOpen ? 'mobile-open' : ''}`}>
+      {/* CENTER COLUMN */}
+      <main className="center-column">
+        <div className="center-topbar">
           <button
             type="button"
-            className="btn btn-primary"
-            style={{ width: '100%' }}
-            onClick={handleNewChat}
+            className="top-icon-btn mobile-only"
+            onClick={() => setMobileLeftOpen((v) => !v)}
+            aria-label="Toggle menu"
           >
-            <MessageSquarePlus size={15} /> New Chat
+            <GenieMascot size={22} />
           </button>
 
-          <div className="session-list">
-            {sessions.length === 0 ? (
-              <div style={{ fontSize: 12, color: 'var(--text-dim)', padding: '10px 6px' }}>
-                Your conversations will appear here.
-              </div>
-            ) : (
-              sessions.map((s) => (
-                <div
-                  key={s.id}
-                  className={`session-item ${activeSessionId === s.id ? 'active' : ''}`}
-                  onClick={() => handleSelectSession(s.id)}
-                  role="button"
-                  tabIndex={0}
-                >
-                  <span className="session-item-title">{s.title}</span>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-icon"
-                    style={{ padding: 3 }}
-                    onClick={(e) => handleDeleteSession(s.id, e)}
-                    title="Delete chat"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
+          <div className="topbar-pills">
+            <button
+              type="button"
+              className="top-pill"
+              onClick={() => setShowProfile(true)}
+              title="Change location, diet, allergens & budget"
+            >
+              <MapPin size={13} color="#D97706" /> {shortAddress}
+            </button>
 
-          {memory && memory.past_order_count > 0 && (
-            <div className="memory-card">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontWeight: 700, color: '#6ee7b7' }}>
-                <Sparkles size={12} /> G2 Order Memory
-              </div>
-              <div>{memory.past_order_count} past order(s) remembered</div>
-              {memory.favorite_restaurants[0] && (
-                <div style={{ color: 'var(--text)' }}>
-                  Top: {memory.favorite_restaurants[0].name}
-                </div>
+            <button
+              type="button"
+              className="top-pill blue"
+              onClick={() => setShowWeather(true)}
+              title="Weather-based safe food picks"
+            >
+              <CloudRain size={13} color="#0284C7" />
+              {weatherInfo ? `${weatherInfo.temp_c}°C ${weatherInfo.label.split(' ')[0]}` : 'Weather'}
+            </button>
+
+            <button
+              type="button"
+              className="top-icon-btn"
+              onClick={() => setShowGroupModal(true)}
+              title="Shared Group Order Link"
+            >
+              <Users size={15} />
+            </button>
+
+            <button
+              type="button"
+              className="top-icon-btn"
+              onClick={() => {
+                setLateNightMode((v) => !v);
+                setShowLateNight(true);
+              }}
+              title="Late-Night Mode & Demo IST Clock"
+            >
+              <Moon size={15} />
+            </button>
+
+            <button
+              type="button"
+              className="top-icon-btn"
+              onClick={() => {
+                setRightTab('orders');
+                setMobileRightOpen(true);
+              }}
+              title="Live Orders"
+            >
+              <Bell size={15} />
+              {activeOrdersCount > 0 && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: 5,
+                    right: 6,
+                    width: 7,
+                    height: 7,
+                    borderRadius: 99,
+                    background: '#EF4444',
+                  }}
+                />
               )}
-            </div>
-          )}
+            </button>
 
-          <div className="profile-mini">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <strong style={{ fontSize: 12.5 }}>{profile.full_name || 'Your Profile'}</strong>
-              <button
-                type="button"
-                className="btn btn-ghost btn-icon"
-                style={{ padding: 3 }}
-                onClick={() => setShowProfile(true)}
-                title="Edit profile"
-              >
-                <UserCog size={14} />
-              </button>
-            </div>
-            <div style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
-              {profile.address_text || `${profile.city} Center`}
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-              <span className="pill pill-emerald" style={{ fontSize: 10 }}>{profile.diet}</span>
-              {profile.default_budget && (
-                <span className="pill" style={{ fontSize: 10 }}>≤ ₹{profile.default_budget}</span>
-              )}
-              {profile.allergens.map((a) => (
-                <span key={a} className="pill pill-rose" style={{ fontSize: 10 }}>no {a}</span>
-              ))}
-            </div>
+            <button
+              type="button"
+              className="avatar-circle sm"
+              style={{ border: 'none' }}
+              onClick={() => setShowProfile(true)}
+              title="Profile"
+            >
+              {initial}
+            </button>
           </div>
-        </aside>
+        </div>
 
-        {/* Center: Streaming Chat Panel */}
-        <ChatPanel
-          token={token}
-          profile={profile}
-          messages={messages}
-          sending={sending}
-          lateNightMode={lateNightMode}
-          memory={memory}
-          onSend={handleSendMessage}
-          onStop={() => streamAbortRef.current?.abort()}
-          onAddDish={handleAddDish}
-          onOrderUpdated={handleOrderUpdated}
-        />
-
-        {/* Right Sidebar: Live Cart & Orders */}
-        <aside className={`sidebar-right ${mobileRightOpen ? 'mobile-open' : ''}`}>
-          <CartPanel
+        {centerView === 'restaurants' ? (
+          <RestaurantsBrowser
             token={token}
-            cart={cart}
-            orders={orders}
-            activeTab={rightTab}
-            onTabChange={setRightTab}
-            onCartChanged={setCart}
-            onRefreshCart={() => refreshCart(token)}
-            onOrderPlaced={handleOrderPlaced}
-            onOrderUpdated={handleOrderUpdated}
-            onToast={showToast}
+            city={profile.city}
+            initialRestaurantId={menuRestaurantId}
+            onAddDish={handleAddDish}
+            onClearInitial={() => setMenuRestaurantId(null)}
           />
-        </aside>
-      </div>
+        ) : (
+          <ChatPanel
+            token={token}
+            profile={profile}
+            messages={messages}
+            sending={sending}
+            lateNightMode={lateNightMode}
+            memory={memory}
+            onSend={handleSendMessage}
+            onStop={() => streamAbortRef.current?.abort()}
+            onAddDish={handleAddDish}
+            onOrderUpdated={handleOrderUpdated}
+            onViewMenu={handleViewRestaurantMenu}
+          />
+        )}
+      </main>
+
+      {/* RIGHT SIDEBAR — Cart & Live Order Tracking */}
+      <aside className={`sidebar-right ${mobileRightOpen ? 'mobile-open' : ''}`}>
+        <CartPanel
+          token={token}
+          multiCart={multiCart}
+          splitMode={splitMode}
+          onSplitModeChange={setSplitMode}
+          orders={orders}
+          activeTab={rightTab}
+          onTabChange={setRightTab}
+          onRefreshCart={() => refreshCart(token)}
+          onOrdersPlaced={handleOrdersPlaced}
+          onOrderUpdated={handleOrderUpdated}
+          onToast={showToast}
+        />
+      </aside>
+
+      {/* Mobile Bottom Navigation */}
+      <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+        <button
+          type="button"
+          className={`mobile-bnav-btn ${centerView === 'chat' && !mobileRightOpen ? 'active' : ''}`}
+          onClick={() => {
+            setCenterView('chat');
+            setMobileRightOpen(false);
+            setMobileLeftOpen(false);
+          }}
+        >
+          <MessageSquare size={18} /> Chat
+        </button>
+        <button
+          type="button"
+          className={`mobile-bnav-btn ${centerView === 'restaurants' && !mobileRightOpen ? 'active' : ''}`}
+          onClick={() => {
+            setCenterView('restaurants');
+            setMobileRightOpen(false);
+            setMobileLeftOpen(false);
+          }}
+        >
+          <Store size={18} /> Places
+        </button>
+        <button
+          type="button"
+          className={`mobile-bnav-btn ${mobileRightOpen && rightTab === 'cart' ? 'active' : ''}`}
+          onClick={() => {
+            setRightTab('cart');
+            setMobileRightOpen(true);
+            setMobileLeftOpen(false);
+          }}
+        >
+          <ShoppingBag size={18} /> Cart {cartCount > 0 ? `(${cartCount})` : ''}
+        </button>
+        <button
+          type="button"
+          className={`mobile-bnav-btn ${mobileRightOpen && rightTab === 'orders' ? 'active' : ''}`}
+          onClick={() => {
+            setRightTab('orders');
+            setMobileRightOpen(true);
+            setMobileLeftOpen(false);
+          }}
+        >
+          <Package size={18} /> Orders
+        </button>
+        <button
+          type="button"
+          className="mobile-bnav-btn"
+          onClick={() => {
+            setShowProfile(true);
+            setMobileRightOpen(false);
+            setMobileLeftOpen(false);
+          }}
+        >
+          <UserIcon size={18} /> Profile
+        </button>
+      </nav>
 
       {/* Modals & Drawers */}
       {showProfile && (
@@ -582,7 +827,11 @@ export const App: React.FC = () => {
           onSaved={(updated) => {
             setProfile(updated);
             refreshCart(token);
-            showToast('success', `Profile saved via PATCH /api/profile (${updated.city}, ${updated.diet}).`);
+            api
+              .getWeatherSuggestions(token, 'auto', updated.city)
+              .then(setWeatherInfo)
+              .catch(() => {});
+            showToast('success', `Profile saved (${updated.city}, ${updated.diet}).`);
           }}
         />
       )}
@@ -594,6 +843,46 @@ export const App: React.FC = () => {
           onClose={() => setShowLateNight(false)}
           onAddDish={handleAddDish}
           onAskGenie={(prompt) => handleSendMessage(prompt)}
+        />
+      )}
+
+      {showWeather && (
+        <WeatherSuggestionsDrawer
+          token={token}
+          userCity={profile.city}
+          onClose={() => setShowWeather(false)}
+          onAddDish={handleAddDish}
+          onAskGenie={(prompt) => handleSendMessage(prompt)}
+        />
+      )}
+
+      {showGroupModal && (
+        <GroupOrderModal
+          token={token}
+          userCity={profile.city}
+          initialCode={initialGroupCode}
+          onClose={() => {
+            setShowGroupModal(false);
+            setInitialGroupCode(null);
+          }}
+          onGroupCheckedOut={(orderId) => {
+            refreshOrders(token);
+            setRightTab('orders');
+            setShowGroupModal(false);
+            setInitialGroupCode(null);
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `track-grp-${orderId}-${Date.now()}`,
+                role: 'assistant',
+                content: 'Group order checked out! Streaming live status updates below:',
+                tool_calls: [],
+                created_at: new Date().toISOString(),
+                trackedOrderIds: [orderId],
+              },
+            ]);
+          }}
+          onToast={showToast}
         />
       )}
 

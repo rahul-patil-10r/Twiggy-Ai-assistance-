@@ -72,8 +72,8 @@ class User(Base):
     profile: Mapped["UserProfile"] = relationship(
         back_populates="user", uselist=False, cascade="all, delete-orphan"
     )
-    cart: Mapped["Cart | None"] = relationship(
-        back_populates="user", uselist=False, cascade="all, delete-orphan"
+    carts: Mapped[list["Cart"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
     )
     orders: Mapped[list["Order"]] = relationship(back_populates="user")
     confirmations: Mapped[list["OrderConfirmation"]] = relationship(
@@ -156,6 +156,7 @@ class Dish(Base):
     price: Mapped[int] = mapped_column(Integer, nullable=False)  # Rupees
     prep_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
     rating: Mapped[float] = mapped_column(Float, nullable=False)
+    image_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     restaurant: Mapped["Restaurant"] = relationship(back_populates="dishes")
 
@@ -181,9 +182,9 @@ class Cart(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
     user_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    # Single-restaurant cart policy (MVP): nullable only when cart has no items
+    # Multi-restaurant split cart: 1 cart per (user_id, restaurant_id); nullable when empty
     restaurant_id: Mapped[str | None] = mapped_column(
         String(10), ForeignKey("restaurants.id"), nullable=True
     )
@@ -191,10 +192,14 @@ class Cart(Base):
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
 
-    user: Mapped["User"] = relationship(back_populates="cart")
+    user: Mapped["User"] = relationship(back_populates="carts")
     restaurant: Mapped["Restaurant | None"] = relationship()
     items: Mapped[list["CartItem"]] = relationship(
         back_populates="cart", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "restaurant_id", name="uq_carts_user_restaurant"),
     )
 
 
@@ -260,6 +265,8 @@ class Order(Base):
     restaurant_id: Mapped[str] = mapped_column(
         String(10), ForeignKey("restaurants.id"), nullable=False
     )
+    # Nullable group ID linking orders placed together via multi-restaurant split checkout
+    split_group_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     # UNIQUE guarantees single-use at the database level too
     confirmation_id: Mapped[str] = mapped_column(
         String(64),
@@ -360,4 +367,67 @@ class ChatMessage(Base):
 
     __table_args__ = (
         CheckConstraint("role IN ('user', 'assistant', 'system')", name="ck_chat_messages_role"),
+    )
+
+
+class GroupOrder(Base):
+    """Shareable multi-user group order linked via invite code."""
+
+    __tablename__ = "group_orders"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    code: Mapped[str] = mapped_column(String(24), unique=True, nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(120), default="Group Order", nullable=False)
+    host_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    restaurant_id: Mapped[str] = mapped_column(
+        String(10), ForeignKey("restaurants.id"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(20), default="OPEN", nullable=False)  # OPEN | ORDERED
+    order_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("orders.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    host: Mapped["User"] = relationship()
+    restaurant: Mapped["Restaurant"] = relationship()
+    items: Mapped[list["GroupOrderItem"]] = relationship(
+        back_populates="group", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        CheckConstraint("status IN ('OPEN', 'ORDERED')", name="ck_group_orders_status"),
+    )
+
+
+class GroupOrderItem(Base):
+    """Member item added to a shared group order (validated against that member's safety profile)."""
+
+    __tablename__ = "group_order_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    group_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("group_orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    member_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    dish_id: Mapped[str] = mapped_column(
+        String(10), ForeignKey("dishes.id", ondelete="CASCADE"), nullable=False
+    )
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    group: Mapped["GroupOrder"] = relationship(back_populates="items")
+    dish: Mapped["Dish"] = relationship()
+
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_group_order_items_quantity"),
+        CheckConstraint("unit_price >= 0", name="ck_group_order_items_price"),
     )

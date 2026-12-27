@@ -1,0 +1,6 @@
+# Optional voice stack (zero paid APIs)
+# Install with: pip install -r backend/requirements-voice.txt
+edge-tts>=7.0,<8.0
+faster-whisper>=1.2,<2.0
+kokoro-onnx>=0.7,<1.0
+soundfile>=0.13,<1.0

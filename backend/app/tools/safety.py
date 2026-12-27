@@ -21,6 +21,7 @@ from backend.app.database.schemas import (
 )
 from backend.app.tools.errors import ToolError
 from backend.app.tools.schemas import SafeAlternativeOut
+from backend.app.utils.dish_images import resolve_dish_image_url
 from backend.app.utils.geo import estimate_eta_minutes, is_within_open_hours
 
 DIET_STRICTNESS_RANK: dict[str, int] = {
@@ -218,6 +219,7 @@ def find_safe_alternatives(
                 price=cand.price,
                 prep_minutes=cand.prep_minutes,
                 rating=cand.rating,
+                image_url=cand.image_url or resolve_dish_image_url(cand.name),
                 eta_minutes=eta,
                 same_restaurant=same_rest,
                 same_cuisine=same_cuisine,

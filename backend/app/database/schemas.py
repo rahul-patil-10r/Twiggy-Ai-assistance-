@@ -239,6 +239,7 @@ class OrderItemSchema(BaseModel):
     unit_price: int = Field(ge=0)
     quantity: int = Field(gt=0)
     line_total: int = Field(ge=0)
+    image_url: str | None = None
 
 
 class OrderSchema(BaseModel):

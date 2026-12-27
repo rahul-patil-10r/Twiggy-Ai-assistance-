@@ -13,7 +13,18 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from backend.app.api import auth, cart, chat, eval as eval_api, orders, profile, restaurants
+from backend.app.api import (
+    auth,
+    cart,
+    chat,
+    eval as eval_api,
+    group_orders,
+    orders,
+    profile,
+    restaurants,
+    suggestions,
+    voice,
+)
 from backend.app.config import settings
 from backend.app.database import init_db
 from backend.app.tools.errors import ToolError
@@ -53,6 +64,9 @@ def create_app() -> FastAPI:
     application.include_router(cart.router)
     application.include_router(orders.router)
     application.include_router(chat.router)
+    application.include_router(group_orders.router)
+    application.include_router(suggestions.router)
+    application.include_router(voice.router)
 
     return application
 

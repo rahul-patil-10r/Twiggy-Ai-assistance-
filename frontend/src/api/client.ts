@@ -6,12 +6,18 @@ import type {
   ChatSessionDetail,
   ChatSessionSummary,
   Diet,
+  GroupOrder,
   MenuResponse,
+  MultiCart,
   Order,
   OrderListResponse,
   OrderPreview,
   RestaurantSearchResponse,
+  SplitOrderPlaceResponse,
+  SplitOrderPreview,
   UserProfile,
+  WeatherCondition,
+  WeatherSuggestionsResponse,
 } from '../types';
 
 export class ApiError extends Error {
@@ -162,8 +168,13 @@ export function getRestaurantMenu(
 // Cart & Orders
 // ---------------------------------------------------------------------------
 
-export function getCart(token: string): Promise<Cart> {
-  return request<Cart>('/api/cart', { token });
+export function getCart(token: string, restaurantId?: string): Promise<Cart> {
+  const qs = restaurantId ? `?restaurant_id=${encodeURIComponent(restaurantId)}` : '';
+  return request<Cart>(`/api/cart${qs}`, { token });
+}
+
+export function getAllCarts(token: string): Promise<MultiCart> {
+  return request<MultiCart>('/api/cart/all', { token });
 }
 
 export function addCartItem(
@@ -171,11 +182,17 @@ export function addCartItem(
   dishId: string,
   quantity = 1,
   mode: 'add' | 'set' = 'add',
+  allowMultiRestaurant = false,
 ): Promise<Cart> {
   return request<Cart>('/api/cart/items', {
     method: 'POST',
     token,
-    body: JSON.stringify({ dish_id: dishId, quantity, mode }),
+    body: JSON.stringify({
+      dish_id: dishId,
+      quantity,
+      mode,
+      allow_multi_restaurant: allowMultiRestaurant,
+    }),
   });
 }
 
@@ -194,6 +211,13 @@ export function removeCartItem(token: string, dishId: string): Promise<Cart> {
   });
 }
 
+export function clearRestaurantCart(token: string, restaurantId: string): Promise<Cart> {
+  return request<Cart>(`/api/cart/${encodeURIComponent(restaurantId)}`, {
+    method: 'DELETE',
+    token,
+  });
+}
+
 export function clearCart(token: string): Promise<Cart> {
   return request<Cart>('/api/cart', {
     method: 'DELETE',
@@ -201,10 +225,22 @@ export function clearCart(token: string): Promise<Cart> {
   });
 }
 
-export function previewOrder(token: string): Promise<OrderPreview> {
-  return request<OrderPreview>('/api/orders/preview', {
+export function previewOrder(token: string, restaurantId?: string): Promise<OrderPreview> {
+  const qs = restaurantId ? `?restaurant_id=${encodeURIComponent(restaurantId)}` : '';
+  return request<OrderPreview>(`/api/orders/preview${qs}`, {
     method: 'POST',
     token,
+  });
+}
+
+export function previewSplitOrders(
+  token: string,
+  restaurantIds?: string[],
+): Promise<SplitOrderPreview> {
+  return request<SplitOrderPreview>('/api/orders/split/preview', {
+    method: 'POST',
+    token,
+    body: restaurantIds ? JSON.stringify({ restaurant_ids: restaurantIds }) : undefined,
   });
 }
 
@@ -223,6 +259,17 @@ export function placeOrder(
   });
 }
 
+export function placeSplitOrders(
+  token: string,
+  confirmations: Array<{ confirmation_id: string; high_value_confirmed: boolean }>,
+): Promise<SplitOrderPlaceResponse> {
+  return request<SplitOrderPlaceResponse>('/api/orders/split', {
+    method: 'POST',
+    token,
+    body: JSON.stringify({ confirmations }),
+  });
+}
+
 export function listOrders(token: string): Promise<OrderListResponse> {
   return request<OrderListResponse>('/api/orders', { token });
 }
@@ -232,6 +279,156 @@ export function cancelOrder(token: string, orderId: string): Promise<Order> {
     method: 'POST',
     token,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Shared Group Cart Links (Bonus) & Weather Suggestions (Bonus)
+// ---------------------------------------------------------------------------
+
+export function listMyGroups(token: string): Promise<GroupOrder[]> {
+  return request<GroupOrder[]>('/api/groups', { token });
+}
+
+export function createGroupOrder(
+  token: string,
+  restaurantId: string,
+  title = 'Team Group Order',
+): Promise<GroupOrder> {
+  return request<GroupOrder>('/api/groups', {
+    method: 'POST',
+    token,
+    body: JSON.stringify({ restaurant_id: restaurantId, title }),
+  });
+}
+
+export function getGroupOrder(token: string, code: string): Promise<GroupOrder> {
+  return request<GroupOrder>(`/api/groups/${encodeURIComponent(code)}`, { token });
+}
+
+export function addGroupItem(
+  token: string,
+  code: string,
+  dishId: string,
+  quantity = 1,
+): Promise<GroupOrder> {
+  return request<GroupOrder>(`/api/groups/${encodeURIComponent(code)}/items`, {
+    method: 'POST',
+    token,
+    body: JSON.stringify({ dish_id: dishId, quantity }),
+  });
+}
+
+export function removeGroupItem(
+  token: string,
+  code: string,
+  itemId: number,
+): Promise<GroupOrder> {
+  return request<GroupOrder>(`/api/groups/${encodeURIComponent(code)}/items/${itemId}`, {
+    method: 'DELETE',
+    token,
+  });
+}
+
+export function checkoutGroupOrder(
+  token: string,
+  code: string,
+  highValueConfirmed = false,
+): Promise<GroupOrder> {
+  return request<GroupOrder>(`/api/groups/${encodeURIComponent(code)}/checkout`, {
+    method: 'POST',
+    token,
+    body: JSON.stringify({ high_value_confirmed: highValueConfirmed }),
+  });
+}
+
+export function getWeatherSuggestions(
+  token: string,
+  condition: WeatherCondition = 'auto',
+  city?: string,
+  limit = 6,
+): Promise<WeatherSuggestionsResponse> {
+  const qs = new URLSearchParams({ condition, limit: String(limit) });
+  if (city) qs.set('city', city);
+  return request<WeatherSuggestionsResponse>(`/api/suggestions/weather?${qs.toString()}`, {
+    token,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Local Open-Source Voice Stack (faster-whisper STT + kokoro-onnx TTS)
+// ---------------------------------------------------------------------------
+
+export interface VoiceStatus {
+  stt_engine: string;
+  stt_model: string;
+  stt_ready: boolean;
+  tts_engine: string;
+  tts_model: string;
+  tts_ready: boolean;
+  default_voice_en: string;
+  default_voice_hi: string;
+  available_voices: string[];
+}
+
+export interface SttResult {
+  text: string;
+  language: string;
+  duration_ms: number;
+  engine: string;
+}
+
+export function getVoiceStatus(): Promise<VoiceStatus> {
+  return request<VoiceStatus>('/api/voice/status');
+}
+
+export async function transcribeAudio(
+  token: string,
+  audioBlob: Blob,
+  language: 'auto' | 'en' | 'hi' = 'auto',
+): Promise<SttResult> {
+  const form = new FormData();
+  const ext = audioBlob.type.includes('ogg')
+    ? 'ogg'
+    : audioBlob.type.includes('mp4')
+      ? 'm4a'
+      : audioBlob.type.includes('wav')
+        ? 'wav'
+        : 'webm';
+  form.append('file', audioBlob, `utterance.${ext}`);
+  form.append('language', language);
+
+  const res = await fetch(`${API_BASE}/api/voice/stt`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new ApiError(text || `STT failed (${res.status})`, res.status);
+  }
+  return (await res.json()) as SttResult;
+}
+
+export async function synthesizeSpeech(
+  token: string,
+  text: string,
+  lang: 'en-IN' | 'hi-IN' = 'en-IN',
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const res = await fetch(`${API_BASE}/api/voice/tts`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ text, lang }),
+    signal,
+  });
+  if (!res.ok) {
+    const detail = await res.text();
+    throw new ApiError(detail || `TTS failed (${res.status})`, res.status);
+  }
+  return await res.blob();
 }
 
 // ---------------------------------------------------------------------------

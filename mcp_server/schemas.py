@@ -50,6 +50,7 @@ class DishOut(BaseModel):
     price: int = Field(gt=0, description="Dish unit price in INR.")
     prep_minutes: int = Field(ge=0)
     rating: float = Field(ge=0.0, le=5.0)
+    image_url: str | None = Field(default=None, description="Local dish photograph URL.")
     eta_minutes: int | None = Field(default=None, description="Estimated delivery ETA in minutes from user profile coords.")
     is_safe_for_user: bool | None = Field(default=None, description="True if dish satisfies the authenticated user's diet and allergens.")
     safety_issues: list[str] = Field(default_factory=list, description="Reasons this dish is unsafe for the user, if any.")
@@ -106,6 +107,7 @@ class CartItemOut(BaseModel):
     prep_minutes: int
     quantity: int
     line_total: int
+    image_url: str | None = None
     is_safe_for_user: bool | None = None
     safety_issues: list[str] = Field(default_factory=list)
 
@@ -151,6 +153,7 @@ class OrderItemOut(BaseModel):
     unit_price: int
     quantity: int
     line_total: int
+    image_url: str | None = None
 
 
 class OrderTimelineStep(BaseModel):
@@ -164,6 +167,7 @@ class OrderOut(BaseModel):
     user_id: str
     restaurant_id: str
     restaurant_name: str
+    split_group_id: str | None = None
     confirmation_id: str
     status: OrderStatusLiteral
     total_amount: int

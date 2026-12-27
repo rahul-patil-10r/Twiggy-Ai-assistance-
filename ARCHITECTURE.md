@@ -140,7 +140,7 @@ stateDiagram-v2
 
 ---
 
-## 6. Database Schema (11 Portable Tables)
+## 6. Database Schema (13 Portable Tables)
 
 Portable across SQLite (local `twiggy.db`) and Neon Postgres (`postgresql+psycopg://`):
 
@@ -148,13 +148,15 @@ Portable across SQLite (local `twiggy.db`) and Neon Postgres (`postgresql+psycop
 2. `user_profiles` — `full_name`, `city`, `address_text`, `lat`, `lng`, `diet`, JSON `allergens`, `default_budget`
 3. `restaurants` — exact IDs `R001`–`R120`, cuisine, `description`, `lat`, `lng`, `rating`, `open_hours`, `is_open`, `price_band`
 4. `dishes` — exact IDs `D0001`–`D3000` (no `UNIQUE(restaurant_id, name)` so 739 duplicate pairs are preserved), `veg_type`, `jain_friendly`, `spice_level` (`0..5`), JSON `allergens`, `price`, `prep_minutes`, `rating`
-5. `carts` — `UNIQUE(user_id)` single-restaurant cart policy
+5. `carts` — `UNIQUE(user_id, restaurant_id)` (single-restaurant default in tool logic; opt-in multi-restaurant split carts)
 6. `cart_items` — keyed by `dish_id` (`UNIQUE(cart_id, dish_id)`)
 7. `order_confirmations` — expiring single-use cart-bound preview records
-8. `orders` — immutable total/ETA/delivery coords snapshots, unique `confirmation_id`, lifecycle status
+8. `orders` — immutable total/ETA/delivery coords snapshots, unique `confirmation_id`, nullable indexed `split_group_id`, lifecycle status
 9. `order_items` — immutable line-item snapshots
 10. `chat_sessions` — per-user multi-turn conversation containers
 11. `chat_messages` — role, content, JSON `tool_calls` trace, timestamps
+12. `group_orders` — shareable invite `code`, `host_user_id`, locked `restaurant_id`, `status` (`OPEN` | `ORDERED`), linked `order_id`
+13. `group_order_items` — per-member dishes validated against each adding member's own diet & allergens
 
 ---
 
@@ -167,7 +169,23 @@ Portable across SQLite (local `twiggy.db`) and Neon Postgres (`postgresql+psycop
 | Auth | `POST /api/auth/signup`, `/login` | None | Argon2id + HS256 JWT |
 | Profile | `GET/PATCH /api/profile` | Bearer JWT | Only path allowed to modify address/coords/diet/allergens |
 | Catalog | `GET /api/restaurants`, `/{id}/menu` | Optional JWT | Supports `at_time`, `late_night`, `only_safe`, diet/allergen filters |
-| Cart | `GET/DELETE /api/cart`, `POST/PATCH/DELETE /api/cart/items` | Bearer JWT | Delegates to Layer 1 `commerce.py` |
-| Orders | `POST /api/orders/preview`, `POST /api/orders`, `GET /api/orders`, `GET /{id}`, `GET /{id}/stream`, `POST /{id}/cancel` | Bearer JWT | No address override parameter on `place_order` |
+| Cart | `GET/DELETE /api/cart`, `GET /api/cart/all`, `DELETE /api/cart/{restaurant_id}`, `POST/PATCH/DELETE /api/cart/items` | Bearer JWT | Delegates to Layer 1 `commerce.py`; supports opt-in `allow_multi_restaurant` |
+| Orders | `POST /api/orders/preview`, `POST /api/orders`, `POST /api/orders/split/preview`, `POST /api/orders/split`, `GET /api/orders`, `GET /{id}`, `GET /{id}/stream`, `POST /{id}/cancel` | Bearer JWT | No address override parameter on `place_order` or `place_split_orders` |
 | Chat | `POST /api/chat`, `POST /api/chat/stream`, `/sessions`, `/memory` | Bearer JWT | G1 SSE stream + G2 past-order memory |
+| Group Orders | `GET/POST /api/groups`, `GET /api/groups/{code}`, `POST /api/groups/{code}/items`, `DELETE /{code}/items/{item_id}`, `POST /api/groups/{code}/checkout` | Bearer JWT | Per-member diet/allergen lock; host-only checkout w/ `> ₹2,000` check |
+| Suggestions | `GET /api/suggestions/weather` | Bearer JWT | Auto IST heuristic + selectable `rainy`/`hot`/`cold`/`pleasant`, strictly safety-filtered |
 | Remote MCP (`mcp_server/` :8001) | `POST/GET/DELETE /mcp`, `GET /health` | Bearer JWT | Standalone Streamable HTTP service, 8 typed tools, zero DB/secret, HTTP → `:8000` |
+
+---
+
+## 8. Key Design Trade-Offs
+
+| Decision | Trade-Off Chosen | Why |
+|---|---|---|
+| **Standalone `mcp_server/` (`:8001`) vs mounted `/mcp` in FastAPI** | Two lightweight Python services instead of one | Stronger security boundary (MCP holds zero DB creds or `JWT_SECRET_KEY`) and true remote MCP microservice demonstration at the cost of one extra HTTP hop |
+| **Layer 1 code guardrails vs prompt-only safety** | Slightly stricter server schemas & error payloads | Guarantees `0` hard diet/allergen/closed/address-hijack bypasses even against direct MCP calls or adversarial prompts |
+| **Default `RESTAURANT_CONFLICT` + opt-in Split Ordering** | Extra `allow_multi_restaurant` boolean flag | Preserves 100% backward compatibility with single-restaurant automated tests (Trap 14) while enabling full multi-restaurant split checkout in UI & opt-in flows |
+| **SQLite locally + Neon Postgres via SQLAlchemy JSON** | No Postgres-only `ARRAY` types or server-side extensions | Instant zero-setup local dev & isolated pytest DB copies with clean Neon Postgres deployment portability |
+| **Stateless HS256 JWT (client-side logout)** | No server-side token revocation table yet | Simpler, horizontally scalable auth across `:8000` and `:8001`; adding a `revoked_tokens` table is a straightforward hardening step if instant server-side logout invalidation is required |
+| **Deterministic IST weather/open-hours heuristics & browser Web Speech** | Simulated weather (`auto` + manual selector) and browser STT/TTS | Zero paid Maps/Weather/Voice API keys, zero external flakiness during evals or demos, and graceful fallbacks across browsers |
+| **Default `ENFORCE_OPEN_HOURS=false`** | Time-based blocking off by default | Prevents automated eval suites from failing when run outside `10:00–23:00 IST`, while `at_time` and `within_open_hours` power live time-of-day demos |

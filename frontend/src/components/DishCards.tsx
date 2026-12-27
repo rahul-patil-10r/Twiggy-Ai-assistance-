@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertTriangle, Clock, Plus, ShieldCheck, Sparkles, Star } from 'lucide-react';
 import type { Dish } from '../types';
+import { DishImage } from './DishImage';
 
 interface DishCardsProps {
   dishes: Dish[];
@@ -68,7 +69,17 @@ export const DishCards: React.FC<DishCardsProps> = ({
             .join(' ');
 
           return (
-            <div key={dish.dish_id} className={cardClass}>
+            <div key={dish.dish_id} className={cardClass} style={{ overflow: 'hidden' }}>
+              <DishImage
+                src={dish.image_url}
+                alt={dish.name}
+                style={{
+                  width: 'calc(100% + 20px)',
+                  height: 112,
+                  margin: '-10px -10px 6px -10px',
+                  borderBottom: '1px solid var(--border)',
+                }}
+              />
               <div className="dish-card-top">
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, minWidth: 0 }}>
                   <span

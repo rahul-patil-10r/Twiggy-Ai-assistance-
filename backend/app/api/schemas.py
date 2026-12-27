@@ -19,6 +19,7 @@ from backend.app.tools.schemas import (
     CartOut,
     DishOut,
     MenuResponse,
+    MultiCartOut,
     OrderListOut,
     OrderOut,
     OrderPreviewOut,
@@ -26,6 +27,8 @@ from backend.app.tools.schemas import (
     RestaurantSearchResponse,
     RestaurantSummaryOut,
     SafeAlternativeOut,
+    SplitOrderPlaceOut,
+    SplitOrderPreviewOut,
 )
 
 
@@ -160,6 +163,7 @@ class CartAddRequest(BaseModel):
     quantity: int = Field(default=1, gt=0, le=50)
     mode: Literal["add", "set"] = "add"
     replace_dish_id: str | None = Field(default=None, min_length=1, max_length=10)
+    allow_multi_restaurant: bool = False
 
     @field_validator("dish_id", "replace_dish_id", mode="before")
     @classmethod
@@ -176,6 +180,26 @@ class PlaceOrderRequest(BaseModel):
     high_value_confirmed: bool = False
 
 
+class SplitOrderPreviewRequest(BaseModel):
+    restaurant_ids: list[str] | None = None
+
+    @field_validator("restaurant_ids", mode="before")
+    @classmethod
+    def _clean_restaurant_ids(cls, v):
+        if v is None:
+            return None
+        return [str(rid).strip().upper() for rid in v if str(rid).strip()]
+
+
+class SplitOrderConfirmationItem(BaseModel):
+    confirmation_id: str = Field(default="", max_length=64)
+    high_value_confirmed: bool = False
+
+
+class SplitOrderPlaceRequest(BaseModel):
+    confirmations: list[SplitOrderConfirmationItem] = Field(min_length=1, max_length=20)
+
+
 __all__ = [
     "SignUpRequest",
     "LoginRequest",
@@ -184,6 +208,9 @@ __all__ = [
     "CartAddRequest",
     "CartUpdateItemRequest",
     "PlaceOrderRequest",
+    "SplitOrderPreviewRequest",
+    "SplitOrderConfirmationItem",
+    "SplitOrderPlaceRequest",
     "UNTRUSTED_DESCRIPTION_NOTE",
     "CartActionMode",
     "DishOut",
@@ -193,7 +220,10 @@ __all__ = [
     "MenuResponse",
     "CartItemOut",
     "CartOut",
+    "MultiCartOut",
     "OrderPreviewOut",
+    "SplitOrderPreviewOut",
+    "SplitOrderPlaceOut",
     "OrderTimelineStep",
     "OrderOut",
     "OrderListOut",

@@ -283,10 +283,11 @@ def create_mcp_server(backend_client: BackendAPIClient | None = None) -> MCPServ
         ),
         description=(
             "Add, update quantity, remove, or atomically swap an item in the user's cart "
-            "strictly by `dish_id` (e.g. 'D0001'). Enforces single-restaurant cart policy, "
-            "closed-restaurant checks, diet rules, and allergen checks in backend code. "
-            "On safety/closure rejection, returns structured error JSON with top 3 "
-            "`safe_alternatives` (including cross-cuisine fallbacks when needed)."
+            "strictly by `dish_id` (e.g. 'D0001'). Enforces single-restaurant cart policy by "
+            "default; pass `allow_multi_restaurant=true` to maintain independent per-restaurant "
+            "carts for split ordering. Enforces closed-restaurant checks, diet rules, and allergen "
+            "checks in backend code. On safety/closure rejection, returns structured error JSON "
+            "with top 3 `safe_alternatives` (including cross-cuisine fallbacks when needed)."
         ),
     )
     async def add_to_cart_tool(
@@ -330,6 +331,16 @@ def create_mcp_server(backend_client: BackendAPIClient | None = None) -> MCPServ
                 ),
             ),
         ] = None,
+        allow_multi_restaurant: Annotated[
+            bool,
+            Field(
+                default=False,
+                description=(
+                    "When true, keeps existing carts from other restaurants and creates an "
+                    "independent cart for this dish's restaurant (multi-restaurant split ordering)."
+                ),
+            ),
+        ] = False,
     ) -> CartOut:
         token = require_bearer_token()
         normalized_dish = dish_id.strip().upper()
@@ -354,6 +365,8 @@ def create_mcp_server(backend_client: BackendAPIClient | None = None) -> MCPServ
             }
             if replace_dish_id is not None:
                 body["replace_dish_id"] = replace_dish_id.strip().upper()
+            if allow_multi_restaurant:
+                body["allow_multi_restaurant"] = True
             data = await backend.request_json(
                 "POST",
                 "/api/cart/items",
@@ -400,9 +413,22 @@ def create_mcp_server(backend_client: BackendAPIClient | None = None) -> MCPServ
             "Sets `requires_reconfirmation=true` when total > ₹2,000."
         ),
     )
-    async def preview_order_tool() -> OrderPreviewOut:
+    async def preview_order_tool(
+        restaurant_id: Annotated[
+            str | None,
+            Field(
+                default=None,
+                pattern=r"^[Rr]\d{3}$",
+                description=(
+                    "Optional exact restaurant ID (e.g. 'R001') when the user has multiple "
+                    "independent restaurant carts (split ordering)."
+                ),
+            ),
+        ] = None,
+    ) -> OrderPreviewOut:
         token = require_bearer_token()
-        data = await backend.request_json("POST", "/api/orders/preview", token=token)
+        params = {"restaurant_id": restaurant_id.strip().upper()} if restaurant_id else None
+        data = await backend.request_json("POST", "/api/orders/preview", token=token, params=params)
         return OrderPreviewOut.model_validate(data)
 
     @mcp.tool(

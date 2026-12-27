@@ -278,3 +278,95 @@ export function extractPlacedOrderIds(toolCalls: ToolCallTrace[]): string[] {
   }
   return ids;
 }
+
+export interface RecommendedRestaurantCard {
+  id: string;
+  name: string;
+  cuisine: string;
+  rating: number;
+  is_open: boolean;
+  min_eta_minutes: number | null;
+  price_band: number;
+  has_veg: boolean;
+  image_url: string | null;
+  matching_dish_count: number;
+}
+
+export function extractMentionedDishIds(text: string): string[] {
+  const matches = text.match(/\bD\d{4}\b/g) ?? [];
+  return Array.from(new Set(matches));
+}
+
+/** Build a lookup of all real Dish objects seen across earlier MCP tool calls in this chat. */
+export function buildDishIndexFromToolCalls(allToolCalls: ToolCallTrace[]): Map<string, Dish> {
+  const index = new Map<string, Dish>();
+  for (const tc of allToolCalls) {
+    const res = tc.result as Record<string, unknown> | undefined;
+    if (!res || typeof res !== 'object') continue;
+    if (tc.tool_name === 'get_menu' && Array.isArray(res.dishes)) {
+      const rest = res.restaurant as Record<string, unknown> | undefined;
+      for (const d of res.dishes) {
+        if (d && typeof d === 'object' && typeof (d as Dish).dish_id === 'string') {
+          const dish = d as Dish;
+          index.set(dish.dish_id, {
+            ...dish,
+            restaurant_name: (rest?.name as string) ?? dish.restaurant_name,
+            cuisine: (rest?.cuisine as string) ?? dish.cuisine,
+          });
+        }
+      }
+    }
+    if (tc.tool_name === 'search_restaurants' && Array.isArray(res.restaurants)) {
+      for (const r of res.restaurants) {
+        if (!r || typeof r !== 'object') continue;
+        const rest = r as Record<string, unknown>;
+        const samples = Array.isArray(rest.sample_dishes) ? rest.sample_dishes : [];
+        for (const d of samples) {
+          if (d && typeof d === 'object' && typeof (d as Dish).dish_id === 'string') {
+            const dish = d as Dish;
+            index.set(dish.dish_id, {
+              ...dish,
+              restaurant_name: (rest.name as string) ?? dish.restaurant_name,
+              cuisine: (rest.cuisine as string) ?? dish.cuisine,
+            });
+          }
+        }
+      }
+    }
+  }
+  return index;
+}
+
+export function extractRestaurantCards(toolCalls: ToolCallTrace[]): RecommendedRestaurantCard[] {
+  const byId = new Map<string, RecommendedRestaurantCard>();
+  for (const tc of toolCalls) {
+    if (tc.tool_name !== 'search_restaurants' || tc.is_error) continue;
+    const res = tc.result as Record<string, unknown> | undefined;
+    if (!res || !Array.isArray(res.restaurants)) continue;
+    for (const r of res.restaurants.slice(0, 3)) {
+      if (!r || typeof r !== 'object') continue;
+      const obj = r as Record<string, unknown>;
+      const id = typeof obj.id === 'string' ? obj.id : '';
+      if (!id || byId.has(id)) continue;
+      const samples = Array.isArray(obj.sample_dishes) ? (obj.sample_dishes as Dish[]) : [];
+      const firstImg = samples.find((d) => d?.image_url)?.image_url ?? null;
+      const hasVeg = samples.length === 0 ? true : samples.some((d) => d?.veg_type === 'veg');
+      byId.set(id, {
+        id,
+        name: String(obj.name ?? id),
+        cuisine: String(obj.cuisine ?? ''),
+        rating: Number(obj.rating ?? 4.2),
+        is_open: Boolean(obj.is_open ?? true),
+        min_eta_minutes:
+          obj.min_eta_minutes !== null && obj.min_eta_minutes !== undefined
+            ? Number(obj.min_eta_minutes)
+            : null,
+        price_band: Math.max(1, Math.min(3, Number(obj.price_band ?? 2))),
+        has_veg: hasVeg,
+        image_url: firstImg,
+        matching_dish_count: Number(obj.matching_dish_count ?? samples.length),
+      });
+    }
+  }
+  return Array.from(byId.values()).slice(0, 3);
+}

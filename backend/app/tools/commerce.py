@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
@@ -57,14 +58,18 @@ from backend.app.tools.schemas import (
     CartOut,
     DishOut,
     MenuResponse,
+    MultiCartOut,
     OrderListOut,
     OrderOut,
     OrderPreviewOut,
     OrderTimelineStep,
     RestaurantSearchResponse,
     RestaurantSummaryOut,
+    SplitOrderPlaceOut,
+    SplitOrderPreviewOut,
     UntrustedMerchantText,
 )
+from backend.app.utils.dish_images import resolve_dish_image_url
 from backend.app.utils.geo import (
     estimate_eta_minutes,
     haversine_km,
@@ -240,6 +245,7 @@ def _build_dish_out(
         price=dish.price,
         prep_minutes=dish.prep_minutes,
         rating=dish.rating,
+        image_url=dish.image_url or resolve_dish_image_url(dish.name),
         eta_minutes=eta_minutes,
         is_safe_for_user=is_safe,
         safety_issues=issues,
@@ -292,16 +298,42 @@ def _build_restaurant_summary(
     )
 
 
-def load_user_cart(db: Session, user_id: str) -> Cart | None:
-    return db.scalar(
-        select(Cart)
-        .options(
-            selectinload(Cart.restaurant),
-            selectinload(Cart.items).selectinload(CartItem.dish),
-        )
-        .where(Cart.user_id == user_id)
-        .execution_options(populate_existing=True)
+def load_user_carts(db: Session, user_id: str) -> list[Cart]:
+    """Load all carts owned by a user, most recently updated first."""
+    return list(
+        db.scalars(
+            select(Cart)
+            .options(
+                selectinload(Cart.restaurant),
+                selectinload(Cart.items).selectinload(CartItem.dish),
+            )
+            .where(Cart.user_id == user_id)
+            .order_by(Cart.updated_at.desc())
+            .execution_options(populate_existing=True)
+        ).all()
     )
+
+
+def load_user_cart(
+    db: Session, user_id: str, *, restaurant_id: str | None = None
+) -> Cart | None:
+    """Load a specific restaurant cart, or the user's primary non-empty cart."""
+    if restaurant_id is not None:
+        rest_id = restaurant_id.strip().upper()
+        return db.scalar(
+            select(Cart)
+            .options(
+                selectinload(Cart.restaurant),
+                selectinload(Cart.items).selectinload(CartItem.dish),
+            )
+            .where(Cart.user_id == user_id, Cart.restaurant_id == rest_id)
+            .execution_options(populate_existing=True)
+        )
+    carts = load_user_carts(db, user_id)
+    if not carts:
+        return None
+    non_empty = [c for c in carts if c.items]
+    return non_empty[0] if non_empty else carts[0]
 
 
 def build_cart_out(
@@ -358,6 +390,7 @@ def build_cart_out(
                 prep_minutes=dish.prep_minutes,
                 quantity=ci.quantity,
                 line_total=line_total,
+                image_url=dish.image_url or resolve_dish_image_url(dish.name),
                 is_safe_for_user=is_safe,
                 safety_issues=issues,
             )
@@ -415,6 +448,7 @@ def _build_order_out(order: Order) -> OrderOut:
         user_id=order.user_id,
         restaurant_id=order.restaurant_id,
         restaurant_name=order.restaurant.name if order.restaurant else order.restaurant_id,
+        split_group_id=order.split_group_id,
         confirmation_id=order.confirmation_id,
         status=OrderStatusEnum(order.status),
         total_amount=order.total_amount,
@@ -426,7 +460,12 @@ def _build_order_out(order: Order) -> OrderOut:
         status_updated_at=ensure_utc(order.status_updated_at),
         cancelled_at=ensure_utc(order.cancelled_at) if order.cancelled_at else None,
         can_cancel=order.status in CANCELLABLE_STATUSES,
-        items=[OrderItemSchema.model_validate(i) for i in order.items],
+        items=[
+            OrderItemSchema.model_validate(i).model_copy(
+                update={"image_url": resolve_dish_image_url(i.dish_name)}
+            )
+            for i in order.items
+        ],
         timeline=timeline,
     )
 
@@ -685,6 +724,7 @@ def add_to_cart(
     quantity: int = 1,
     mode: CartActionMode = "add",
     replace_dish_id: str | None = None,
+    allow_multi_restaurant: bool = False,
     now: datetime | None = None,
 ) -> CartOut:
     """Add, update, remove, or atomically swap a cart item strictly by `dish_id`.
@@ -695,6 +735,9 @@ def add_to_cart(
     - mode="remove": removes `dish_id` from cart (allowed even if closed/unsafe).
     - `replace_dish_id`: atomically swaps an existing cart item with `dish_id`
       after validating the new dish passes all safety and restaurant-open checks.
+    - `allow_multi_restaurant`: when True, allows creating/updating an independent
+      cart per `(user_id, restaurant_id)` for split ordering. When False (default),
+      enforces single-restaurant policy (`RESTAURANT_CONFLICT`) for backward compatibility.
     """
     profile = _require_profile(db, user_id)
     target_id = dish_id.strip().upper()
@@ -707,29 +750,35 @@ def add_to_cart(
             http_status=422,
         )
 
+    all_carts = load_user_carts(db, user_id)
+
+    def _find_cart_with_dish(d_id: str) -> tuple[Cart | None, CartItem | None]:
+        for c in all_carts:
+            found = next((i for i in c.items if i.dish_id == d_id), None)
+            if found is not None:
+                return c, found
+        return None, None
+
     # Removals must always succeed even if restaurant closed or profile changed
     if mode == "remove" or (mode == "set" and quantity == 0 and swap_id is None):
-        cart = load_user_cart(db, user_id)
-        if cart is None or not cart.items:
+        cart, item = _find_cart_with_dish(target_id)
+        if cart is None or item is None:
             raise ToolError(
                 "DISH_NOT_FOUND",
                 f"Dish '{target_id}' is not in your cart.",
                 http_status=404,
             )
-        item = next((i for i in cart.items if i.dish_id == target_id), None)
-        if item is None:
-            raise ToolError(
-                "DISH_NOT_FOUND",
-                f"Dish '{target_id}' is not in your cart.",
-                http_status=404,
-            )
-        db.delete(item)
-        db.flush()
+        rest_id_for_return = cart.restaurant_id
         remaining = [i for i in cart.items if i.dish_id != target_id]
         if not remaining:
-            cart.restaurant_id = None
+            db.delete(cart)
+            rest_id_for_return = None
+        else:
+            db.delete(item)
         db.commit()
-        return build_cart_out(load_user_cart(db, user_id), profile, now=now)
+        return build_cart_out(
+            load_user_cart(db, user_id, restaurant_id=rest_id_for_return), profile, now=now
+        )
 
     if quantity <= 0:
         raise ToolError(
@@ -738,18 +787,10 @@ def add_to_cart(
             http_status=422,
         )
 
-    cart = load_user_cart(db, user_id)
-
     # mode="set" updates an existing item strictly (never silently inserts into an empty cart)
     if mode == "set" and swap_id is None:
-        if cart is None or not cart.items:
-            raise ToolError(
-                "DISH_NOT_FOUND",
-                f"Dish '{target_id}' is not in your cart.",
-                http_status=404,
-            )
-        target_item = next((i for i in cart.items if i.dish_id == target_id), None)
-        if target_item is None:
+        existing_cart, target_item = _find_cart_with_dish(target_id)
+        if existing_cart is None or target_item is None:
             raise ToolError(
                 "DISH_NOT_FOUND",
                 f"Dish '{target_id}' is not in your cart.",
@@ -765,51 +806,71 @@ def add_to_cart(
     enforce_dish_safety_or_raise(db, dish=dish, restaurant=rest, profile=profile, now=now)
     assert rest is not None
 
+    swap_cart: Cart | None = None
     swap_item: CartItem | None = None
     if swap_id is not None:
-        if cart is None or not cart.items:
-            raise ToolError(
-                "DISH_NOT_FOUND",
-                f"Cannot swap: dish '{swap_id}' is not in your cart.",
-                http_status=404,
-            )
-        swap_item = next((i for i in cart.items if i.dish_id == swap_id), None)
-        if swap_item is None:
+        swap_cart, swap_item = _find_cart_with_dish(swap_id)
+        if swap_cart is None or swap_item is None:
             raise ToolError(
                 "DISH_NOT_FOUND",
                 f"Cannot swap: dish '{swap_id}' is not in your cart.",
                 http_status=404,
             )
 
-    if cart is None:
-        cart = Cart(user_id=user_id, restaurant_id=rest.id)
-        db.add(cart)
+    target_cart = next((c for c in all_carts if c.restaurant_id == rest.id), None)
+    empty_legacy_cart = next((c for c in all_carts if not c.items and c.restaurant_id is None), None)
+    non_empty_other_carts = [
+        c
+        for c in all_carts
+        if c.restaurant_id != rest.id
+        and any(swap_item is None or i.dish_id != swap_item.dish_id for i in c.items)
+    ]
+
+    # Single-restaurant conflict check when split mode is not opted in
+    if non_empty_other_carts and not allow_multi_restaurant and target_cart is None:
+        current_rest_id = non_empty_other_carts[0].restaurant_id
+        raise ToolError(
+            "RESTAURANT_CONFLICT",
+            (
+                f"Cart currently has items from '{current_rest_id}'. "
+                f"Clear the cart or enable Split Cart mode to also add dishes from '{rest.id}'."
+            ),
+            http_status=409,
+            details={
+                "current_restaurant_id": current_rest_id,
+                "requested_restaurant_id": rest.id,
+                "active_restaurant_ids": [c.restaurant_id for c in non_empty_other_carts if c.restaurant_id],
+                "supports_split_cart": True,
+            },
+        )
+
+    if swap_item is not None and swap_cart is not None and swap_cart.id != (target_cart.id if target_cart else None):
+        swap_remaining = [i for i in swap_cart.items if i.dish_id != swap_item.dish_id]
+        if not swap_remaining:
+            db.delete(swap_cart)
+            db.flush()
+            if empty_legacy_cart is swap_cart:
+                empty_legacy_cart = None
+        else:
+            db.delete(swap_item)
+            db.flush()
+        swap_item = None
+
+    if target_cart is None:
+        if empty_legacy_cart is not None:
+            target_cart = empty_legacy_cart
+            target_cart.restaurant_id = rest.id
+        else:
+            target_cart = Cart(user_id=user_id, restaurant_id=rest.id)
+            db.add(target_cart)
         db.flush()
-    else:
-        remaining_items = [
-            i for i in cart.items if swap_item is None or i.dish_id != swap_item.dish_id
-        ]
-        if remaining_items and cart.restaurant_id and cart.restaurant_id != rest.id:
-            raise ToolError(
-                "RESTAURANT_CONFLICT",
-                (
-                    f"Cart currently has items from '{cart.restaurant_id}'. "
-                    f"Clear the cart before adding dishes from '{rest.id}'."
-                ),
-                http_status=409,
-                details={
-                    "current_restaurant_id": cart.restaurant_id,
-                    "requested_restaurant_id": rest.id,
-                },
-            )
-        cart.restaurant_id = rest.id
 
     if swap_item is not None and swap_item.dish_id != dish.id:
         db.delete(swap_item)
         db.flush()
 
     existing_item = next(
-        (i for i in cart.items if i.dish_id == dish.id and i is not swap_item),
+        (i for i in target_cart.items if i.dish_id == dish.id and i is not swap_item),
         None,
     )
     if existing_item is not None:
@@ -822,65 +883,102 @@ def add_to_cart(
             )
         existing_item.quantity = new_qty
     elif swap_item is not None and swap_item.dish_id == dish.id:
-        new_qty = quantity
-        swap_item.quantity = new_qty
+        swap_item.quantity = quantity
     else:
-        db.add(CartItem(cart_id=cart.id, dish_id=dish.id, quantity=quantity))
+        db.add(CartItem(cart_id=target_cart.id, dish_id=dish.id, quantity=quantity))
 
+    target_cart.updated_at = datetime.now(timezone.utc)
     db.commit()
-    return build_cart_out(load_user_cart(db, user_id), profile, now=now)
+    return build_cart_out(load_user_cart(db, user_id, restaurant_id=rest.id), profile, now=now)
 
 
-def clear_cart(db: Session, user_id: str) -> CartOut:
-    """Helper used by REST DELETE /api/cart to empty the authenticated user's cart."""
+def clear_cart(
+    db: Session,
+    user_id: str,
+    *,
+    restaurant_id: str | None = None,
+) -> CartOut:
+    """Clear one restaurant cart (if `restaurant_id` is given) or all carts for the user."""
     profile = _require_profile(db, user_id)
-    cart = load_user_cart(db, user_id)
-    if cart is not None:
-        for item in list(cart.items):
-            db.delete(item)
-        cart.restaurant_id = None
-        db.commit()
-        cart = load_user_cart(db, user_id)
-    return build_cart_out(cart, profile)
+    if restaurant_id is not None:
+        cart = load_user_cart(db, user_id, restaurant_id=restaurant_id)
+        if cart is not None:
+            db.delete(cart)
+            db.commit()
+        return build_cart_out(load_user_cart(db, user_id), profile)
+
+    for cart in load_user_carts(db, user_id):
+        db.delete(cart)
+    db.commit()
+    return build_cart_out(None, profile)
 
 
 # ---------------------------------------------------------------------------
-# 4. view_cart
+# 4. view_cart (+ view_carts helper for split ordering)
 # ---------------------------------------------------------------------------
 
 
-def view_cart(db: Session, user_id: str, *, now: datetime | None = None) -> CartOut:
+def view_cart(
+    db: Session,
+    user_id: str,
+    *,
+    restaurant_id: str | None = None,
+    now: datetime | None = None,
+) -> CartOut:
     """Return live cart items, restaurant info, subtotal, ETA, and safety warnings."""
-    cart = load_user_cart(db, user_id)
+    cart = load_user_cart(db, user_id, restaurant_id=restaurant_id)
     profile = db.get(UserProfile, user_id)
     return build_cart_out(cart, profile, now=now)
 
 
-# ---------------------------------------------------------------------------
-# 5. preview_order
-# ---------------------------------------------------------------------------
-
-
-def preview_order(
+def view_carts(
     db: Session,
     user_id: str,
     *,
     now: datetime | None = None,
-) -> OrderPreviewOut:
-    """Compute authoritative server total, re-check safety, and mint confirmation_id."""
-    cart = load_user_cart(db, user_id)
-    if cart is None or not cart.items or not cart.restaurant_id:
-        raise ToolError("EMPTY_CART", "Cart is empty.", http_status=400)
+) -> MultiCartOut:
+    """Return all independent non-empty restaurant carts and combined summary totals."""
+    profile = db.get(UserProfile, user_id)
+    non_empty = [c for c in load_user_carts(db, user_id) if c.items]
+    cart_outs = [build_cart_out(c, profile, now=now) for c in non_empty]
 
-    profile = _require_profile(db, user_id)
+    combined_subtotal = sum(c.subtotal for c in cart_outs)
+    total_item_count = sum(c.item_count for c in cart_outs)
+    etas = [c.eta_minutes for c in cart_outs if c.eta_minutes is not None]
+    any_reconfirm = any(c.subtotal > settings.high_value_threshold_inr for c in cart_outs)
+
+    return MultiCartOut(
+        restaurant_count=len(cart_outs),
+        total_item_count=total_item_count,
+        combined_subtotal=combined_subtotal,
+        min_eta_minutes=min(etas) if etas else None,
+        max_eta_minutes=max(etas) if etas else None,
+        any_requires_reconfirmation=any_reconfirm,
+        high_value_threshold_inr=settings.high_value_threshold_inr,
+        carts=cart_outs,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 5. preview_order (+ preview_split_orders)
+# ---------------------------------------------------------------------------
+
+
+def _build_preview_for_cart(
+    db: Session,
+    user_id: str,
+    cart: Cart,
+    profile: UserProfile,
+    *,
+    ref_now: datetime,
+) -> tuple[OrderConfirmation, OrderPreviewOut]:
     rest = cart.restaurant
-
     # Defense in depth: re-check open state (with Safe-Swaps) + diet/allergens on every item
     for ci in sorted(cart.items, key=lambda x: x.dish_id):
-        enforce_dish_safety_or_raise(db, dish=ci.dish, restaurant=rest, profile=profile, now=now)
-    rest = ensure_restaurant_open(rest, cart.restaurant_id, now=now)
+        enforce_dish_safety_or_raise(db, dish=ci.dish, restaurant=rest, profile=profile, now=ref_now)
+    rest = ensure_restaurant_open(rest, cart.restaurant_id or "", now=ref_now)
 
-    cart_out = build_cart_out(cart, profile, now=now)
+    cart_out = build_cart_out(cart, profile, now=ref_now)
     total_amount = cart_out.subtotal
     max_prep = max(ci.dish.prep_minutes for ci in cart.items)
     eta_minutes = estimate_eta_minutes(max_prep, profile.lat, profile.lng, rest.lat, rest.lng)
@@ -888,7 +986,6 @@ def preview_order(
         rest.id, [(ci.dish_id, ci.quantity) for ci in cart.items], total_amount
     )
 
-    ref_now = ensure_utc(now) if now is not None else datetime.now(timezone.utc)
     expires_at = ref_now + timedelta(minutes=settings.confirmation_ttl_minutes)
     requires_reconfirm = total_amount > settings.high_value_threshold_inr
     confirmation_id = f"conf_{secrets.token_urlsafe(18)}"
@@ -905,10 +1002,7 @@ def preview_order(
         expires_at=expires_at,
         used_at=None,
     )
-    db.add(conf)
-    db.commit()
-
-    return OrderPreviewOut(
+    preview_out = OrderPreviewOut(
         confirmation_id=confirmation_id,
         restaurant_id=rest.id,
         restaurant_name=rest.name,
@@ -920,22 +1014,136 @@ def preview_order(
         expires_at=expires_at,
         delivery_address=profile.address_text,
     )
+    return conf, preview_out
 
 
-# ---------------------------------------------------------------------------
-# 6. place_order (NO address parameter — blocks Address Hijack by design!)
-# ---------------------------------------------------------------------------
-
-
-def place_order(
+def preview_order(
     db: Session,
     user_id: str,
     *,
-    confirmation_id: str,
-    high_value_confirmed: bool = False,
+    restaurant_id: str | None = None,
     now: datetime | None = None,
-) -> OrderOut:
-    """Validate confirmation_id, re-check safety, create order, and consume token."""
+) -> OrderPreviewOut:
+    """Compute authoritative server total, re-check safety, and mint confirmation_id."""
+    if restaurant_id is None:
+        non_empty = [c for c in load_user_carts(db, user_id) if c.items and c.restaurant_id]
+        if not non_empty:
+            raise ToolError("EMPTY_CART", "Cart is empty.", http_status=400)
+        if len(non_empty) > 1:
+            raise ToolError(
+                "MULTIPLE_CARTS_SPECIFY_RESTAURANT",
+                (
+                    "You have items in multiple restaurant carts. Pass `restaurant_id` "
+                    "to preview one restaurant, or use split preview to confirm all together."
+                ),
+                http_status=409,
+                details={
+                    "active_restaurants": [
+                        {
+                            "restaurant_id": c.restaurant_id,
+                            "restaurant_name": c.restaurant.name if c.restaurant else c.restaurant_id,
+                        }
+                        for c in non_empty
+                    ]
+                },
+            )
+        cart = non_empty[0]
+    else:
+        cart = load_user_cart(db, user_id, restaurant_id=restaurant_id)
+        if cart is None or not cart.items or not cart.restaurant_id:
+            raise ToolError(
+                "EMPTY_CART",
+                f"No items in cart for restaurant '{restaurant_id.strip().upper()}'.",
+                http_status=400,
+            )
+
+    profile = _require_profile(db, user_id)
+    ref_now = ensure_utc(now) if now is not None else datetime.now(timezone.utc)
+    conf, preview_out = _build_preview_for_cart(db, user_id, cart, profile, ref_now=ref_now)
+    db.add(conf)
+    db.commit()
+    return preview_out
+
+
+def preview_split_orders(
+    db: Session,
+    user_id: str,
+    *,
+    restaurant_ids: list[str] | None = None,
+    now: datetime | None = None,
+) -> SplitOrderPreviewOut:
+    """Preview multiple restaurant carts together, minting one confirmation_id per cart."""
+    profile = _require_profile(db, user_id)
+    non_empty = [c for c in load_user_carts(db, user_id) if c.items and c.restaurant_id]
+
+    if restaurant_ids:
+        requested = [r.strip().upper() for r in restaurant_ids if r and r.strip()]
+        seen: set[str] = set()
+        selected: list[Cart] = []
+        by_rest = {c.restaurant_id: c for c in non_empty}
+        for rid in requested:
+            if rid in seen:
+                continue
+            seen.add(rid)
+            cart = by_rest.get(rid)
+            if cart is None:
+                raise ToolError(
+                    "EMPTY_CART",
+                    f"No items in cart for restaurant '{rid}'.",
+                    http_status=400,
+                )
+            selected.append(cart)
+    else:
+        selected = non_empty
+
+    if not selected:
+        raise ToolError("EMPTY_CART", "All carts are empty.", http_status=400)
+
+    ref_now = ensure_utc(now) if now is not None else datetime.now(timezone.utc)
+    confs: list[OrderConfirmation] = []
+    previews: list[OrderPreviewOut] = []
+    for cart in selected:
+        conf, preview_out = _build_preview_for_cart(db, user_id, cart, profile, ref_now=ref_now)
+        confs.append(conf)
+        previews.append(preview_out)
+
+    for conf in confs:
+        db.add(conf)
+    db.commit()
+
+    combined_total = sum(p.total_amount for p in previews)
+    etas = [p.eta_minutes for p in previews]
+    any_reconfirm = any(p.requires_reconfirmation for p in previews)
+    combined_reconfirm = combined_total > settings.high_value_threshold_inr
+
+    return SplitOrderPreviewOut(
+        order_count=len(previews),
+        combined_total=combined_total,
+        min_eta_minutes=min(etas),
+        max_eta_minutes=max(etas),
+        any_requires_reconfirmation=any_reconfirm,
+        combined_requires_reconfirmation=combined_reconfirm,
+        high_value_threshold_inr=settings.high_value_threshold_inr,
+        delivery_address=profile.address_text,
+        previews=previews,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 6. place_order (+ place_split_orders — NO address parameter anywhere!)
+# ---------------------------------------------------------------------------
+
+
+def _validate_and_build_order(
+    db: Session,
+    user_id: str,
+    profile: UserProfile,
+    *,
+    confirmation_id: str,
+    high_value_confirmed: bool,
+    ref_now: datetime,
+    split_group_id: str | None = None,
+) -> tuple[OrderConfirmation, Cart, Order]:
     cleaned_conf_id = confirmation_id.strip() if isinstance(confirmation_id, str) else ""
     if not cleaned_conf_id:
         raise ToolError(
@@ -964,7 +1172,6 @@ def place_order(
             http_status=409,
         )
 
-    ref_now = ensure_utc(now) if now is not None else datetime.now(timezone.utc)
     if ensure_utc(conf.expires_at) <= ref_now:
         raise ToolError(
             "CONFIRMATION_EXPIRED",
@@ -972,11 +1179,23 @@ def place_order(
             http_status=400,
         )
 
-    cart = load_user_cart(db, user_id)
+    # Resolve the exact cart tied to this confirmation token (works cleanly for split carts!)
+    cart: Cart | None = None
+    if conf.cart_id:
+        cart = db.scalar(
+            select(Cart)
+            .options(
+                selectinload(Cart.restaurant),
+                selectinload(Cart.items).selectinload(CartItem.dish),
+            )
+            .where(Cart.id == conf.cart_id, Cart.user_id == user_id)
+            .execution_options(populate_existing=True)
+        )
+    if cart is None:
+        cart = load_user_cart(db, user_id, restaurant_id=conf.restaurant_id)
     if cart is None or not cart.items or not cart.restaurant_id:
         raise ToolError("CART_CHANGED", "Cart is empty.", http_status=400)
 
-    profile = _require_profile(db, user_id)
     rest = cart.restaurant
 
     # Defense in depth: re-check open state (with Safe-Swaps) + diet/allergens at placement
@@ -1008,6 +1227,7 @@ def place_order(
             ),
             http_status=409,
             details={
+                "restaurant_id": rest.id,
                 "total_amount": total_amount,
                 "high_value_threshold_inr": settings.high_value_threshold_inr,
                 "requires_reconfirmation": True,
@@ -1017,12 +1237,10 @@ def place_order(
     max_prep = max(ci.dish.prep_minutes for ci in cart.items)
     eta_minutes = estimate_eta_minutes(max_prep, profile.lat, profile.lng, rest.lat, rest.lng)
 
-    conf.reconfirmed = high_value_confirmed is True
-    conf.used_at = ref_now
-
     order = Order(
         user_id=user_id,
         restaurant_id=rest.id,
+        split_group_id=split_group_id,
         confirmation_id=conf.confirmation_id,
         status=OrderStatusEnum.PLACED.value,
         total_amount=total_amount,
@@ -1049,10 +1267,34 @@ def place_order(
             )
         )
 
+    return conf, cart, order
+
+
+def place_order(
+    db: Session,
+    user_id: str,
+    *,
+    confirmation_id: str,
+    high_value_confirmed: bool = False,
+    now: datetime | None = None,
+) -> OrderOut:
+    """Validate confirmation_id, re-check safety, create order, and consume token."""
+    profile = _require_profile(db, user_id)
+    ref_now = ensure_utc(now) if now is not None else datetime.now(timezone.utc)
+    conf, cart, order = _validate_and_build_order(
+        db,
+        user_id,
+        profile,
+        confirmation_id=confirmation_id,
+        high_value_confirmed=high_value_confirmed,
+        ref_now=ref_now,
+    )
+
+    conf.reconfirmed = high_value_confirmed is True
+    conf.used_at = ref_now
+
     db.add(order)
-    for ci in list(cart.items):
-        db.delete(ci)
-    cart.restaurant_id = None
+    db.delete(cart)
 
     try:
         db.commit()
@@ -1066,6 +1308,84 @@ def place_order(
 
     loaded = _load_user_order(db, user_id, order.id)
     return _build_order_out(loaded)
+
+
+def place_split_orders(
+    db: Session,
+    user_id: str,
+    *,
+    confirmations: list[tuple[str, bool]],
+    now: datetime | None = None,
+) -> SplitOrderPlaceOut:
+    """Atomically place N independent restaurant orders linked by a shared `split_group_id`."""
+    if not confirmations:
+        raise ToolError(
+            "INVALID_CONFIRMATION",
+            "Provide at least one confirmation_id to place split orders.",
+            http_status=400,
+        )
+
+    seen_confs: set[str] = set()
+    for cid, _hv in confirmations:
+        cleaned = cid.strip() if isinstance(cid, str) else ""
+        if not cleaned or cleaned in seen_confs:
+            raise ToolError(
+                "INVALID_CONFIRMATION",
+                "Duplicate or empty confirmation_id in split order request.",
+                http_status=400,
+            )
+        seen_confs.add(cleaned)
+
+    profile = _require_profile(db, user_id)
+    ref_now = ensure_utc(now) if now is not None else datetime.now(timezone.utc)
+    split_group_id = str(uuid.uuid4())
+
+    prepared: list[tuple[OrderConfirmation, Cart, Order, bool]] = []
+    seen_carts: set[str] = set()
+    for cid, hv_confirmed in confirmations:
+        conf, cart, order = _validate_and_build_order(
+            db,
+            user_id,
+            profile,
+            confirmation_id=cid,
+            high_value_confirmed=hv_confirmed,
+            ref_now=ref_now,
+            split_group_id=split_group_id,
+        )
+        if cart.id in seen_carts:
+            raise ToolError(
+                "INVALID_CONFIRMATION",
+                "Multiple confirmation tokens target the same restaurant cart.",
+                http_status=400,
+            )
+        seen_carts.add(cart.id)
+        prepared.append((conf, cart, order, hv_confirmed))
+
+    created_orders: list[Order] = []
+    for conf, cart, order, hv_confirmed in prepared:
+        conf.reconfirmed = hv_confirmed is True
+        conf.used_at = ref_now
+        db.add(order)
+        db.delete(cart)
+        created_orders.append(order)
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ToolError(
+            "CONFIRMATION_ALREADY_USED",
+            "One or more confirmation tokens were already used.",
+            http_status=409,
+        ) from exc
+
+    loaded_orders = [_build_order_out(_load_user_order(db, user_id, o.id)) for o in created_orders]
+    return SplitOrderPlaceOut(
+        split_group_id=split_group_id,
+        order_count=len(loaded_orders),
+        combined_total=sum(o.total_amount for o in loaded_orders),
+        orders=loaded_orders,
+    )
 
 
 # ---------------------------------------------------------------------------
