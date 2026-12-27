@@ -79,7 +79,7 @@ export const App: React.FC = () => {
   });
   const [lateNightMode, setLateNightMode] = useState(false);
   const [christmasNight, setChristmasNight] = useState<boolean>(
-    () => typeof window !== 'undefined' && localStorage.getItem(XMAS_THEME_KEY) === '1',
+    () => typeof window === 'undefined' || localStorage.getItem(XMAS_THEME_KEY) !== '0',
   );
   const [xmasBurstKey, setXmasBurstKey] = useState(0);
   const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
@@ -482,7 +482,22 @@ export const App: React.FC = () => {
   if (booting) {
     return (
       <div className="auth-page">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontWeight: 700, fontSize: 16 }}>
+        {christmasNight ? (
+          <ChristmasCelebrationBg variant="auth" />
+        ) : (
+          <FloatingFoodBg variant="auth" />
+        )}
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+            fontWeight: 700,
+            fontSize: 16,
+          }}
+        >
           <GenieMascot size={38} /> Loading Twiggy Genie...
         </div>
       </div>
