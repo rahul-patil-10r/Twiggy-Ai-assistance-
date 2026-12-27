@@ -45,40 +45,70 @@ def seed_database(
     db = session or sessionmaker(bind=resolved_engine, autoflush=False, autocommit=False)()
 
     try:
-        for r in validated_restaurants:
-            db.merge(
-                Restaurant(
-                    id=r.id,
-                    name=r.name,
-                    city=r.city,
-                    cuisine=r.cuisine,
-                    description=r.description,
-                    lat=r.lat,
-                    lng=r.lng,
-                    rating=r.rating,
-                    open_hours=r.open_hours,
-                    is_open=r.is_open,
-                    price_band=r.price_band,
-                )
-            )
-        db.flush()
+        restaurant_rows = [
+            {
+                "id": r.id,
+                "name": r.name,
+                "city": r.city,
+                "cuisine": r.cuisine,
+                "description": r.description,
+                "lat": r.lat,
+                "lng": r.lng,
+                "rating": r.rating,
+                "open_hours": r.open_hours,
+                "is_open": r.is_open,
+                "price_band": r.price_band,
+            }
+            for r in validated_restaurants
+        ]
+        dish_rows = [
+            {
+                "id": d.id,
+                "restaurant_id": d.restaurant_id,
+                "name": d.name,
+                "veg_type": d.veg_type,
+                "jain_friendly": d.jain_friendly,
+                "spice_level": d.spice_level,
+                "allergens": d.allergens,
+                "price": d.price,
+                "prep_minutes": d.prep_minutes,
+                "rating": d.rating,
+                "image_url": resolve_dish_image_url(d.name),
+            }
+            for d in validated_dishes
+        ]
 
-        for d in validated_dishes:
-            db.merge(
-                Dish(
-                    id=d.id,
-                    restaurant_id=d.restaurant_id,
-                    name=d.name,
-                    veg_type=d.veg_type,
-                    jain_friendly=d.jain_friendly,
-                    spice_level=d.spice_level,
-                    allergens=d.allergens,
-                    price=d.price,
-                    prep_minutes=d.prep_minutes,
-                    rating=d.rating,
-                    image_url=resolve_dish_image_url(d.name),
-                )
-            )
+        dialect_name = resolved_engine.dialect.name
+        if dialect_name == "postgresql":
+            from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+            r_stmt = pg_insert(Restaurant).values(restaurant_rows)
+            r_update = {c: getattr(r_stmt.excluded, c) for c in restaurant_rows[0] if c != "id"}
+            db.execute(r_stmt.on_conflict_do_update(index_elements=["id"], set_=r_update))
+
+            d_stmt = pg_insert(Dish).values(dish_rows)
+            d_update = {c: getattr(d_stmt.excluded, c) for c in dish_rows[0] if c != "id"}
+            db.execute(d_stmt.on_conflict_do_update(index_elements=["id"], set_=d_update))
+        elif dialect_name == "sqlite":
+            from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+            # Chunk SQLite inserts to stay safely below SQLITE_MAX_VARIABLE_NUMBER
+            for i in range(0, len(restaurant_rows), 50):
+                chunk = restaurant_rows[i : i + 50]
+                r_stmt = sqlite_insert(Restaurant).values(chunk)
+                r_update = {c: getattr(r_stmt.excluded, c) for c in chunk[0] if c != "id"}
+                db.execute(r_stmt.on_conflict_do_update(index_elements=["id"], set_=r_update))
+            for i in range(0, len(dish_rows), 50):
+                chunk = dish_rows[i : i + 50]
+                d_stmt = sqlite_insert(Dish).values(chunk)
+                d_update = {c: getattr(d_stmt.excluded, c) for c in chunk[0] if c != "id"}
+                db.execute(d_stmt.on_conflict_do_update(index_elements=["id"], set_=d_update))
+        else:
+            for row in restaurant_rows:
+                db.merge(Restaurant(**row))
+            db.flush()
+            for row in dish_rows:
+                db.merge(Dish(**row))
 
         db.commit()
         return verify_seed_counts(db)
