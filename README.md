@@ -6,10 +6,12 @@ Safety-first AI food ordering assistant (**Genie**), **standalone remote Streama
 
 ## Live Demo URLs
 
-> Replace placeholders below once deployed and verified in an **incognito window**:
-> - **Web App (Frontend):** `https://<YOUR_FRONTEND_URL>`
-> - **Backend REST & Genie API:** `https://<YOUR_BACKEND_URL>` (`GET /health`, `POST /api/eval/token`)
-> - **Standalone MCP Server:** `https://<YOUR_MCP_URL>/mcp` (`GET /health`, Streamable HTTP)
+- **Web App (Frontend — Vercel):** https://twiggy-ai-assistance.vercel.app
+- **Backend REST & Genie API (Render):** https://twiggy-backend-nk0g.onrender.com (`GET /health`, `POST /api/eval/token`)
+- **Standalone MCP Server (Render):** https://twiggy-mcp-server-e0c2.onrender.com/mcp (`GET /health`, Streamable HTTP)
+- **Database:** Neon PostgreSQL (`120` restaurants, `3,000` dishes)
+
+> _Note: Render free-tier services may take ~30–50 seconds to wake on the first request after inactivity._
 
 ---
 
@@ -17,9 +19,9 @@ Safety-first AI food ordering assistant (**Genie**), **standalone remote Streama
 
 | Requirement | Status | Evidence / Notes |
 |---|---|---|
-| Repo is public and created after brief unlocked | Ready to confirm on GitHub | Remote: `https://github.com/rahul-patil-10r/Twiggy-Ai-assistance-.git` (`main`) |
+| Repo is public and created after brief unlocked | Verified public (`HTTP 200`) | Remote: `https://github.com/rahul-patil-10r/Twiggy-Ai-assistance-.git` (`main`) |
 | No secrets in repo or git history | Verified | `.env` gitignored; full git-history scan found `0` API keys, private keys, or `.env` commits |
-| Live link works in an incognito window | Pending deploy | Update URLs above after deploying `frontend`, `backend`, and `mcp_server` |
+| Live link works over public HTTPS | Verified live | All 3 services live (`backend`, `mcp_server`, `frontend`) + Neon Postgres; verify final click-through in an incognito window |
 | `README.md`: setup, `.env.example`, test logins, feature status, AI usage log | Complete | All sections below |
 | `ARCHITECTURE.md`: diagram, data model, trade-offs | Complete | See [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Required endpoints & tool names kept exactly | Verified | `POST /api/eval/token`, `/mcp`, and exact 8 MCP tools verified live |
@@ -198,7 +200,7 @@ npm --prefix frontend run build   # Strict TypeScript check + Vite production bu
 | `BACKEND_API_URL` | MCP Server | `http://127.0.0.1:8000` | Backend REST URL proxied by `mcp_server/` |
 | `MCP_STATELESS_HTTP` | MCP Server | `true` | Stateless Streamable HTTP transport |
 | `CORS_ORIGINS` | Both | `http://localhost:3000,http://localhost:5173` | Allowed browser origins |
-| `VITE_API_BASE_URL` | Frontend | *(empty = Vite proxy)* | Deployed Backend URL in production |
+| `VITE_API_BASE_URL` / `API_BASE_URL` | Frontend | *(empty = Vite proxy)* | Deployed Backend URL in production |
 
 ---
 
