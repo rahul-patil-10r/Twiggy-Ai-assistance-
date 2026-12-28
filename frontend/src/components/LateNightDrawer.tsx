@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Clock, Moon, ShieldCheck, Sparkles, Star, X } from 'lucide-react';
+import { Clock, Moon, Sparkles, Star, X } from 'lucide-react';
 import * as api from '../api/client';
 import type { Dish, MenuResponse, RestaurantSummary } from '../types';
 import { DishCards } from './DishCards';
@@ -194,11 +194,8 @@ export const LateNightDrawer: React.FC<LateNightDrawerProps> = ({
                     </div>
                   </div>
                   <span className={`pill ${activeMenu.restaurant.within_open_hours ? 'pill-emerald' : 'pill-rose'}`}>
-                    {activeMenu.restaurant.within_open_hours ? 'Open at simulated IST' : 'Outside hours'}
+                    {activeMenu.restaurant.within_open_hours ? 'Open now' : 'Outside hours'}
                   </span>
-                </div>
-                <div style={{ fontSize: 11, color: '#6ee7b7', display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <ShieldCheck size={12} /> Merchant description isolated as untrusted data.
                 </div>
               </div>
               {menuLoading ? (

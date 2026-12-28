@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Save, ShieldCheck, X } from 'lucide-react';
+import { LogOut, Save, X } from 'lucide-react';
 import * as api from '../api/client';
 import { ALLERGENS, DIET_OPTIONS } from '../data/cities';
 import type { Diet, UserProfile } from '../types';
@@ -8,15 +8,25 @@ import { LocationPicker } from './LocationPicker';
 interface ProfileModalProps {
   token: string;
   profile: UserProfile;
+  email?: string | null;
   onClose: () => void;
   onSaved: (updated: UserProfile) => void;
+  onLogout: () => void;
 }
+
+const formatAllergen = (a: string) =>
+  a
+    .split('_')
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
 
 export const ProfileModal: React.FC<ProfileModalProps> = ({
   token,
   profile,
+  email,
   onClose,
   onSaved,
+  onLogout,
 }) => {
   const [fullName, setFullName] = useState(profile.full_name ?? '');
   const [diet, setDiet] = useState<Diet>(profile.diet);
@@ -32,6 +42,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmLogout, setConfirmLogout] = useState(false);
 
   const toggleAllergen = (a: string) => {
     setAllergens((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]));
@@ -64,113 +75,177 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div>
-            <h3 style={{ margin: 0, fontSize: 18 }}>Profile, Safety & Location</h3>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-              Changes take effect immediately across Genie, REST, and <span className="mono">/mcp</span> guardrails.
-            </div>
-          </div>
-          <button type="button" className="btn btn-ghost btn-icon" onClick={onClose}>
-            <X size={18} />
+      <div
+        className="modal-card profile-modal-card"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Profile settings"
+      >
+        <div className="modal-header-sticky">
+          <h3 className="modal-title">Profile</h3>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            onClick={onClose}
+            aria-label="Close profile"
+          >
+            <X size={20} />
           </button>
         </div>
 
-        <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div className="grid-2">
+        <form onSubmit={handleSave} className="profile-form">
+          {/* Personal Information */}
+          <section className="profile-section">
+            <h4 className="profile-section-title">Personal Information</h4>
+            <div className="grid-2">
+              <div className="field">
+                <label htmlFor="prof-name">Full name</label>
+                <input
+                  id="prof-name"
+                  className="input"
+                  type="text"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Your name"
+                />
+              </div>
+              {email ? (
+                <div className="field">
+                  <label htmlFor="prof-email">Email</label>
+                  <input
+                    id="prof-email"
+                    className="input input-readonly"
+                    type="email"
+                    value={email}
+                    readOnly
+                  />
+                </div>
+              ) : (
+                <div className="field">
+                  <label htmlFor="prof-budget-top">Default budget (₹)</label>
+                  <input
+                    id="prof-budget-top"
+                    className="input"
+                    type="number"
+                    min={50}
+                    max={50000}
+                    value={budget}
+                    onChange={(e) => setBudget(e.target.value)}
+                    placeholder="500"
+                  />
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Food Preferences */}
+          <section className="profile-section">
+            <h4 className="profile-section-title">Food Preferences</h4>
             <div className="field">
-              <label>Full Name</label>
-              <input
-                className="input"
-                type="text"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="Your name"
-              />
+              <label>Diet</label>
+              <div className="chip-grid-4">
+                {DIET_OPTIONS.map((opt) => (
+                  <button
+                    type="button"
+                    key={opt.value}
+                    onClick={() => setDiet(opt.value)}
+                    className={`choice-chip ${diet === opt.value ? 'selected' : ''}`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
+
             <div className="field">
-              <label>Default Budget (₹)</label>
-              <input
-                className="input"
-                type="number"
-                min={50}
-                max={50000}
-                value={budget}
-                onChange={(e) => setBudget(e.target.value)}
-                placeholder="Optional"
-              />
+              <label>Allergens</label>
+              <div className="allergen-grid">
+                {ALLERGENS.map((a) => (
+                  <button
+                    type="button"
+                    key={a}
+                    className={`allergen-chip ${allergens.includes(a) ? 'selected' : ''}`}
+                    onClick={() => toggleAllergen(a)}
+                  >
+                    {formatAllergen(a)}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
 
-          <div className="field">
-            <label>Dietary Floor (cannot be loosened by restaurant text or prompts)</label>
-            <div className="grid-2" style={{ gap: 8 }}>
-              {DIET_OPTIONS.map((opt) => (
-                <button
-                  type="button"
-                  key={opt.value}
-                  onClick={() => setDiet(opt.value)}
-                  className="btn"
-                  style={{
-                    justifyContent: 'flex-start',
-                    flexDirection: 'column',
-                    alignItems: 'flex-start',
-                    padding: '9px 11px',
-                    background: diet === opt.value ? 'var(--accent-soft)' : 'var(--bg-input)',
-                    borderColor: diet === opt.value ? 'var(--accent)' : 'var(--border-strong)',
-                  }}
-                >
-                  <span style={{ fontSize: 13, fontWeight: 700 }}>{opt.label}</span>
-                  <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-muted)' }}>
-                    {opt.desc}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
+            {email && (
+              <div className="field" style={{ maxWidth: 220 }}>
+                <label htmlFor="prof-budget">Default budget (₹)</label>
+                <input
+                  id="prof-budget"
+                  className="input"
+                  type="number"
+                  min={50}
+                  max={50000}
+                  value={budget}
+                  onChange={(e) => setBudget(e.target.value)}
+                  placeholder="500"
+                />
+              </div>
+            )}
+          </section>
 
-          <div className="field">
-            <label>Blocked Allergens ({allergens.length} active)</label>
-            <div className="allergen-grid">
-              {ALLERGENS.map((a) => (
-                <button
-                  type="button"
-                  key={a}
-                  className={`allergen-chip ${allergens.includes(a) ? 'selected' : ''}`}
-                  onClick={() => toggleAllergen(a)}
-                >
-                  {a}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <LocationPicker
-            city={location.city}
-            addressText={location.address_text}
-            lat={location.lat}
-            lng={location.lng}
-            onChange={setLocation}
-            showSecurityNote
-          />
+          {/* Location */}
+          <section className="profile-section">
+            <LocationPicker
+              city={location.city}
+              addressText={location.address_text}
+              lat={location.lat}
+              lng={location.lng}
+              onChange={setLocation}
+            />
+          </section>
 
           {error && <div className="error-banner">{error}</div>}
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+          <div className="profile-save-row">
             <button type="button" className="btn" onClick={onClose}>
               Cancel
             </button>
             <button type="submit" className="btn btn-primary" disabled={saving}>
-              <Save size={14} />
-              {saving ? 'Saving...' : 'Save via PATCH /api/profile'}
+              <Save size={15} />
+              {saving ? 'Saving...' : 'Save changes'}
             </button>
           </div>
         </form>
 
-        <div className="info-banner" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <ShieldCheck size={15} />
-          Delivery address & coordinates are read strictly from your DB profile on every <span className="mono">place_order</span> call.
+        {/* Logout at the bottom with confirmation */}
+        <div className="profile-logout-section">
+          {confirmLogout ? (
+            <div className="logout-confirm-box">
+              <span>Log out of Twiggy Genie?</span>
+              <div className="logout-confirm-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setConfirmLogout(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={onLogout}
+                >
+                  <LogOut size={14} /> Log out
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn profile-logout-btn"
+              onClick={() => setConfirmLogout(true)}
+            >
+              <LogOut size={16} /> Log out
+            </button>
+          )}
         </div>
       </div>
     </div>

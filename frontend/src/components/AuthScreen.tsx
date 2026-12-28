@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Flame, ShieldCheck, Sparkles } from 'lucide-react';
 import * as api from '../api/client';
 import { ALLERGENS, CITIES, DIET_OPTIONS } from '../data/cities';
 import type { AuthResponse, Diet } from '../types';
+import { GenieMascot } from './GenieMascot';
 import { LocationPicker } from './LocationPicker';
 import { FloatingFoodBg } from './FloatingFoodBg';
 import { ChristmasCelebrationBg } from './ChristmasCelebrationBg';
@@ -25,7 +25,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [diet, setDiet] = useState<Diet>('veg');
-  const [allergens, setAllergens] = useState<string[]>(['peanut']);
+  const [allergens, setAllergens] = useState<string[]>([]);
   const [budget, setBudget] = useState<string>('500');
   const [location, setLocation] = useState({
     city: CITIES[0].name,
@@ -39,6 +39,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const toggleAllergen = (a: string) => {
     setAllergens((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]));
   };
+
+  const formatAllergen = (a: string) =>
+    a
+      .split('_')
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(' ');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,7 +71,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         onAuthenticated(res);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed.');
+      setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -84,118 +90,109 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           className={`top-pill xmas-toggle-pill auth-xmas-toggle ${christmasNight ? 'active' : ''}`}
           onClick={onToggleChristmasNight}
         >
-          {christmasNight ? '☀️ Day' : '🎄 Xmas Night'}
+          {christmasNight ? '☀️ Day' : '🎄 Xmas'}
         </button>
       )}
       <div className="auth-card">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-          <div className="brand">
-            <div className="brand-icon" style={{ width: 42, height: 42 }}>
-              <Flame size={22} />
-            </div>
-            <div>
-              <div className="brand-title" style={{ fontSize: 20 }}>Twiggy Genie</div>
-              <div className="brand-sub">
-                <ShieldCheck size={12} color="var(--emerald)" />
-                3-Layer Defense · Streamable HTTP MCP · 6 Indian Cities
-              </div>
-            </div>
-          </div>
-          <span className="pill pill-emerald">
-            <Sparkles size={11} /> Safe AI
-          </span>
+        <div className="auth-header">
+          <GenieMascot size={54} />
+          <h1 className="auth-title">Welcome to Twiggy Genie</h1>
+          <p className="auth-subtitle">Your personal food ordering assistant.</p>
         </div>
 
-        <div className="auth-tabs">
+        <div className="auth-tabs" role="tablist" aria-label="Authentication mode">
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === 'login'}
             className={mode === 'login' ? 'active' : ''}
-            onClick={() => { setMode('login'); setError(null); }}
+            onClick={() => {
+              setMode('login');
+              setError(null);
+            }}
           >
-            Log In
+            Login
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === 'signup'}
             className={mode === 'signup' ? 'active' : ''}
-            onClick={() => { setMode('signup'); setError(null); }}
+            onClick={() => {
+              setMode('signup');
+              setError(null);
+            }}
           >
-            Create Account
+            Sign up
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
+        <form onSubmit={handleSubmit} className="auth-form">
           {mode === 'signup' && (
             <div className="field">
-              <label>Full Name</label>
+              <label htmlFor="auth-name">Full name</label>
               <input
+                id="auth-name"
                 className="input"
                 type="text"
-                placeholder="Aarav Sharma"
+                placeholder="Your name"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
               />
             </div>
           )}
 
-          <div className="grid-2">
-            <div className="field">
-              <label>Email</label>
-              <input
-                className="input"
-                type="email"
-                required
-                placeholder="you@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label>Password {mode === 'signup' ? '(min 8 chars)' : ''}</label>
-              <input
-                className="input"
-                type="password"
-                required
-                minLength={mode === 'signup' ? 8 : 1}
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </div>
+          <div className="field">
+            <label htmlFor="auth-email">Email</label>
+            <input
+              id="auth-email"
+              className="input"
+              type="email"
+              required
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor="auth-password">
+              Password{mode === 'signup' ? ' (min 8 characters)' : ''}
+            </label>
+            <input
+              id="auth-password"
+              className="input"
+              type="password"
+              required
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              minLength={mode === 'signup' ? 8 : 1}
+              placeholder="••••••••"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
           </div>
 
           {mode === 'signup' && (
             <>
-              <div className="grid-2">
-                <div className="field">
-                  <label>Dietary Preference (enforced in code)</label>
-                  <select
-                    className="select"
-                    value={diet}
-                    onChange={(e) => setDiet(e.target.value as Diet)}
-                  >
-                    {DIET_OPTIONS.map((d) => (
-                      <option key={d.value} value={d.value}>
-                        {d.label} — {d.desc}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="field">
-                  <label>Default Budget (₹, optional)</label>
-                  <input
-                    className="input"
-                    type="number"
-                    min={50}
-                    max={50000}
-                    placeholder="500"
-                    value={budget}
-                    onChange={(e) => setBudget(e.target.value)}
-                  />
+              <div className="field">
+                <label>Diet preference</label>
+                <div className="chip-grid-4">
+                  {DIET_OPTIONS.map((opt) => (
+                    <button
+                      type="button"
+                      key={opt.value}
+                      onClick={() => setDiet(opt.value)}
+                      className={`choice-chip ${diet === opt.value ? 'selected' : ''}`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
               <div className="field">
-                <label>Allergens to Block (checked directly on dish.allergens)</label>
+                <label>Allergens</label>
                 <div className="allergen-grid">
                   {ALLERGENS.map((a) => (
                     <button
@@ -204,10 +201,24 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       className={`allergen-chip ${allergens.includes(a) ? 'selected' : ''}`}
                       onClick={() => toggleAllergen(a)}
                     >
-                      {a}
+                      {formatAllergen(a)}
                     </button>
                   ))}
                 </div>
+              </div>
+
+              <div className="field">
+                <label htmlFor="auth-budget">Default budget (₹)</label>
+                <input
+                  id="auth-budget"
+                  className="input"
+                  type="number"
+                  min={50}
+                  max={50000}
+                  placeholder="500"
+                  value={budget}
+                  onChange={(e) => setBudget(e.target.value)}
+                />
               </div>
 
               <LocationPicker
@@ -216,20 +227,47 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 lat={location.lat}
                 lng={location.lng}
                 onChange={setLocation}
-                showSecurityNote={false}
               />
             </>
           )}
 
           {error && <div className="error-banner">{error}</div>}
 
-          <button type="submit" className="btn btn-primary" disabled={loading} style={{ padding: '11px 16px', fontSize: 14 }}>
-            {loading ? 'Please wait...' : mode === 'login' ? 'Log In to Genie' : 'Sign Up & Start Ordering'}
+          <button type="submit" className="btn btn-primary auth-submit-btn" disabled={loading}>
+            {loading ? 'Please wait...' : mode === 'login' ? 'Login' : 'Create account'}
           </button>
         </form>
 
-        <div style={{ fontSize: 11.5, color: 'var(--text-dim)', textAlign: 'center' }}>
-          Protected by Argon2id password hashing & stateless JWT Bearer auth. Every AI ordering action goes exclusively through <span className="mono">/mcp</span>.
+        <div className="auth-switch">
+          {mode === 'login' ? (
+            <>
+              New here?{' '}
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  setMode('signup');
+                  setError(null);
+                }}
+              >
+                Sign up
+              </button>
+            </>
+          ) : (
+            <>
+              Already have an account?{' '}
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  setMode('login');
+                  setError(null);
+                }}
+              >
+                Login
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

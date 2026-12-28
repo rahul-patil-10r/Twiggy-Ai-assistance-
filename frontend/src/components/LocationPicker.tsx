@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { LocateFixed, MapPin, ShieldCheck } from 'lucide-react';
+import { LocateFixed, MapPin } from 'lucide-react';
 import {
   CITIES,
   findCityForCoords,
@@ -23,10 +23,9 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
   lat,
   lng,
   onChange,
-  showSecurityNote = true,
 }) => {
   const [locating, setLocating] = useState(false);
-  const [geoNotice, setGeoNotice] = useState<{ tone: 'info' | 'warn'; text: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const cityCfg = useMemo(() => getCityConfig(city), [city]);
   const activePreset = useMemo(() => findNearestPreset(cityCfg, lat, lng), [cityCfg, lat, lng]);
@@ -34,7 +33,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
   const handleCityChange = (nextCityName: string) => {
     const nextCfg = getCityConfig(nextCityName);
     const defaultArea = nextCfg.areas[0];
-    setGeoNotice(null);
+    setNotice(null);
     onChange({
       city: nextCfg.name,
       address_text: defaultArea.address,
@@ -45,7 +44,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
 
   const handlePresetChange = (presetId: string) => {
     if (presetId === 'centroid') {
-      setGeoNotice(null);
+      setNotice(null);
       onChange({
         city: cityCfg.name,
         address_text: `${cityCfg.name} Center`,
@@ -56,7 +55,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
     }
     const preset = cityCfg.areas.find((a) => a.id === presetId);
     if (!preset) return;
-    setGeoNotice(null);
+    setNotice(null);
     onChange({
       city: cityCfg.name,
       address_text: preset.address,
@@ -67,21 +66,18 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
 
   const handleUseMyLocation = () => {
     if (!navigator.geolocation) {
+      setNotice(`Location unavailable — using ${cityCfg.name} center.`);
       onChange({
         city: cityCfg.name,
-        address_text: `${cityCfg.name} Center`,
+        address_text: addressText || `${cityCfg.name} Center`,
         lat: cityCfg.center.lat,
         lng: cityCfg.center.lng,
-      });
-      setGeoNotice({
-        tone: 'warn',
-        text: `Browser Geolocation unavailable — fell back cleanly to ${cityCfg.name} centroid.`,
       });
       return;
     }
 
     setLocating(true);
-    setGeoNotice(null);
+    setNotice(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setLocating(false);
@@ -93,31 +89,25 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
           const nearest = findNearestPreset(matchedCity, userLat, userLng);
           onChange({
             city: matchedCity.name,
-            address_text: nearest ? nearest.address : `${matchedCity.name} (GPS Location)`,
+            address_text: nearest ? nearest.address : `${matchedCity.name} Current Location`,
             lat: userLat,
             lng: userLng,
           });
-          setGeoNotice({
-            tone: 'info',
-            text: `Location detected inside ${matchedCity.name}! ETAs will update to (${userLat.toFixed(4)}, ${userLng.toFixed(4)}).`,
-          });
+          setNotice(`Updated to ${matchedCity.name}.`);
         } else {
-          // Graceful automatic fallback to current city centroid
           onChange({
             city: cityCfg.name,
             address_text: addressText || `${cityCfg.name} Center`,
             lat: cityCfg.center.lat,
             lng: cityCfg.center.lng,
           });
-          setGeoNotice({
-            tone: 'warn',
-            text: `You appear outside the 6 supported cities — fell back gracefully to ${cityCfg.name} centroid so ETAs stay accurate.`,
-          });
+          setNotice(`Outside service area — keeping ${cityCfg.name}.`);
         }
       },
       () => {
         setLocating(false);
         const fallback = cityCfg.areas[0] ?? {
+          label: 'center',
           address: `${cityCfg.name} Center`,
           lat: cityCfg.center.lat,
           lng: cityCfg.center.lng,
@@ -128,10 +118,7 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
           lat: fallback.lat,
           lng: fallback.lng,
         });
-        setGeoNotice({
-          tone: 'warn',
-          text: `Location permission denied — using ${cityCfg.name} preset area (${fallback.label || 'center'}).`,
-        });
+        setNotice(`Location permission denied — using ${fallback.label || 'center'}.`);
       },
       { enableHighAccuracy: false, timeout: 7000, maximumAge: 60000 },
     );
@@ -139,10 +126,10 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
 
   return (
     <div className="location-box">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700 }}>
-          <MapPin size={14} color="var(--accent)" />
-          Smart Location Selector (Zero Paid Maps APIs)
+      <div className="location-header">
+        <span className="location-heading">
+          <MapPin size={15} color="#D97706" />
+          Location
         </span>
         <button
           type="button"
@@ -151,13 +138,13 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
           disabled={locating}
         >
           <LocateFixed size={13} />
-          {locating ? 'Locating...' : 'Use my location'}
+          {locating ? 'Locating...' : 'Use my current location'}
         </button>
       </div>
 
       <div className="grid-2">
         <div className="field">
-          <label>City (6 supported)</label>
+          <label>City</label>
           <select
             className="select"
             value={cityCfg.name}
@@ -165,14 +152,14 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
           >
             {CITIES.map((c) => (
               <option key={c.name} value={c.name}>
-                {c.name} {c.hasLateNight ? '🌙' : ''}
+                {c.name}
               </option>
             ))}
           </select>
         </div>
 
         <div className="field">
-          <label>Preset Area (updates live ETA)</label>
+          <label>Area</label>
           <select
             className="select"
             value={activePreset?.id ?? 'centroid'}
@@ -183,13 +170,13 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
                 {a.label}
               </option>
             ))}
-            <option value="centroid">{cityCfg.name} City Centroid</option>
+            <option value="centroid">{cityCfg.name} Center</option>
           </select>
         </div>
       </div>
 
       <div className="field">
-        <label>Delivery Address Label</label>
+        <label>Delivery address</label>
         <input
           className="input"
           type="text"
@@ -199,49 +186,16 @@ export const LocationPicker: React.FC<LocationPickerProps> = ({
         />
       </div>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', fontSize: 11.5, color: 'var(--text-muted)' }}>
-        <span className="pill mono">
-          lat {lat.toFixed(4)}, lng {lng.toFixed(4)}
-        </span>
-        {cityCfg.hasLateNight && <span className="pill pill-indigo">🌙 Late-Night spots (18:00-02:00 IST)</span>}
-        {cityCfg.missingCuisines.length > 0 && (
-          <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-            No {cityCfg.missingCuisines.join(', ')} in {cityCfg.name}
+      {addressText && (
+        <div className="selected-address">
+          <MapPin size={13} />
+          <span>
+            {addressText}, {cityCfg.name}
           </span>
-        )}
-      </div>
-
-      {geoNotice && (
-        <div
-          className={geoNotice.tone === 'info' ? 'info-banner' : 'error-banner'}
-          style={
-            geoNotice.tone === 'warn'
-              ? {
-                  background: 'var(--amber-soft)',
-                  borderColor: 'rgba(245, 158, 11, 0.4)',
-                  color: '#fde68a',
-                }
-              : undefined
-          }
-        >
-          {geoNotice.text}
         </div>
       )}
 
-      {showSecurityNote && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
-            fontSize: 11,
-            color: '#6ee7b7',
-          }}
-        >
-          <ShieldCheck size={13} />
-          Saved strictly via authenticated <span className="mono">PATCH /api/profile</span> — never controllable by restaurant text or <span className="mono">place_order</span>.
-        </div>
-      )}
+      {notice && <div className="location-notice">{notice}</div>}
     </div>
   );
 };

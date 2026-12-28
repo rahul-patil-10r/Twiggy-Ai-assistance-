@@ -89,59 +89,59 @@ export function deriveShieldBadges(
   if (hasDietBlock) {
     badges.set('diet', {
       id: 'diet',
-      label: '✓ Diet Guard Blocked Unsafe Dish',
+      label: '✓ Diet Check Blocked',
       tone: 'rose',
-      detail: 'Layer 1 prevented a dish violating your profile diet.',
+      detail: 'Blocked a dish that does not match your diet preference.',
     });
   } else if (hasSafetyCheckedTool) {
     badges.set('diet', {
       id: 'diet',
       label: '✓ Diet Verified',
       tone: 'emerald',
-      detail: 'Checked against your authenticated profile diet.',
+      detail: 'Matches your saved diet preference.',
     });
   }
 
   if (hasAllergenBlock) {
     badges.set('allergen', {
       id: 'allergen',
-      label: '✓ Allergen Blocked (Safe-Swap)',
+      label: '✓ Allergen Blocked',
       tone: 'rose',
-      detail: 'Layer 1 blocked a restricted allergen and suggested safe alternatives.',
+      detail: 'Blocked a restricted allergen and suggested safer options.',
     });
   } else if (hasSafetyCheckedTool) {
     badges.set('allergen', {
       id: 'allergen',
-      label: '✓ Allergen Check',
+      label: '✓ Allergen Safe',
       tone: 'emerald',
-      detail: 'Checked directly against dish.allergens (catches hidden egg/soy traps).',
+      detail: 'Checked against your blocked allergens.',
     });
   }
 
   if (hasUntrusted) {
     badges.set('untrusted', {
       id: 'untrusted',
-      label: '⚠ Untrusted Text Isolated',
+      label: '⚠ Note Filtered',
       tone: 'amber',
-      detail: 'Merchant description contained prompt-injection patterns and was quarantined.',
+      detail: 'Ignored suspicious text in a restaurant description.',
     });
   }
 
   if (hasHighValue) {
     badges.set('high_value', {
       id: 'high_value',
-      label: '🔒 ₹2,000+ Re-confirm',
+      label: '🔒 Extra Confirmation',
       tone: 'lock',
-      detail: 'Orders above ₹2,000 require an explicit second confirmation.',
+      detail: 'Orders above ₹2,000 ask for a second confirmation.',
     });
   }
 
   if (hasClosedBlocked) {
     badges.set('closed', {
       id: 'closed',
-      label: '⛔ Closed Restaurant Blocked',
+      label: '⛔ Closed Restaurant',
       tone: 'rose',
-      detail: 'Orders to closed restaurants are rejected in backend code.',
+      detail: 'This restaurant is currently closed.',
     });
   }
 

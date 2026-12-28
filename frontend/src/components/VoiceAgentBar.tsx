@@ -681,7 +681,7 @@ export const VoiceAgentBar: React.FC<VoiceAgentBarProps> = ({
       : agentState === 'transcribing'
         ? 'Understanding your voice...'
         : agentState === 'thinking'
-          ? 'Genie is checking /mcp & guardrails...'
+          ? 'Finding safe options...'
           : agentState === 'speaking'
             ? 'Speaking — talk over or tap orb to interrupt'
             : agentState === 'paused'

@@ -45,12 +45,14 @@ import type {
 import { shouldSyncCart } from './utils/guardrails';
 
 const TOKEN_KEY = 'twiggy_genie_jwt';
+const EMAIL_KEY = 'twiggy_genie_email';
 const XMAS_THEME_KEY = 'twiggy_christmas_night';
 
 type CenterView = 'chat' | 'restaurants';
 
 export const App: React.FC = () => {
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
+  const [userEmail, setUserEmail] = useState<string | null>(() => localStorage.getItem(EMAIL_KEY));
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [booting, setBooting] = useState<boolean>(() => Boolean(localStorage.getItem(TOKEN_KEY)));
 
@@ -79,7 +81,7 @@ export const App: React.FC = () => {
   });
   const [lateNightMode, setLateNightMode] = useState(false);
   const [christmasNight, setChristmasNight] = useState<boolean>(
-    () => typeof window === 'undefined' || localStorage.getItem(XMAS_THEME_KEY) !== '0',
+    () => typeof window !== 'undefined' && localStorage.getItem(XMAS_THEME_KEY) === '1',
   );
   const [xmasBurstKey, setXmasBurstKey] = useState(0);
   const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
@@ -200,6 +202,10 @@ export const App: React.FC = () => {
 
   const handleAuthenticated = (auth: AuthResponse) => {
     localStorage.setItem(TOKEN_KEY, auth.access_token);
+    if (auth.email) {
+      localStorage.setItem(EMAIL_KEY, auth.email);
+      setUserEmail(auth.email);
+    }
     setToken(auth.access_token);
     setProfile(auth.profile);
     setSessions([]);
@@ -211,8 +217,11 @@ export const App: React.FC = () => {
   const handleLogout = () => {
     streamAbortRef.current?.abort();
     localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(EMAIL_KEY);
     setToken(null);
+    setUserEmail(null);
     setProfile(null);
+    setShowProfile(false);
     setMultiCart(null);
     setSplitMode(false);
     setOrders([]);
@@ -309,7 +318,7 @@ export const App: React.FC = () => {
             const tname = String(data.tool_name ?? 'tool');
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === tempAssistantId ? { ...m, statusText: `Calling MCP tool: ${tname}...` } : m,
+                m.id === tempAssistantId ? { ...m, statusText: 'Checking options...' } : m,
               ),
             );
           } else if (eventName === 'tool_end') {
@@ -541,7 +550,7 @@ export const App: React.FC = () => {
             <div className="brand-title-row">
               Twiggy <span className="brand-genie-pill">Genie</span>
             </div>
-            <div className="brand-sub">Your AI Food Ordering Agent</div>
+            <div className="brand-sub">Food ordering assistant</div>
           </div>
         </div>
 
@@ -699,9 +708,9 @@ export const App: React.FC = () => {
               type="button"
               className={`top-pill xmas-toggle-pill ${christmasNight ? 'active' : ''}`}
               onClick={toggleChristmasNight}
-              title={christmasNight ? 'Switch to bright Day theme' : 'Turn on animated Christmas Night theme'}
+              title={christmasNight ? 'Switch to light theme' : 'Switch to Christmas Night theme'}
             >
-              {christmasNight ? '☀️ Day' : '🎄 Xmas Night'}
+              {christmasNight ? '☀️ Light' : '🎄 Xmas'}
             </button>
 
             <button
@@ -887,7 +896,9 @@ export const App: React.FC = () => {
         <ProfileModal
           token={token}
           profile={profile}
+          email={userEmail}
           onClose={() => setShowProfile(false)}
+          onLogout={handleLogout}
           onSaved={(updated) => {
             setProfile(updated);
             refreshCart(token);

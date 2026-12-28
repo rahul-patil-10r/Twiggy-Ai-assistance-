@@ -411,7 +411,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     <button type="button" className="trace-toggle" onClick={() => toggleTrace(msg.id)}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         <Wrench size={13} color="var(--text-muted)" />
-                        Tool Calls ({msg.tool_calls.length})
+                        Details ({msg.tool_calls.length})
                       </span>
                       {isTraceOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                     </button>
