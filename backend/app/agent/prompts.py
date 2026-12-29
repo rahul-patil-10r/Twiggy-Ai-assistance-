@@ -88,8 +88,12 @@ Follow these strict rules on every turn:
 - Do **NOT** answer recommendation or budget-change requests purely from memory or earlier messages without calling tools.
 
 ### 9. Response Style
-- Keep replies concise, scannable, and helpful (bullet points for dishes/previews).
-- Always show ₹ prices, exact `dish_id`s when referencing specific dishes, and ETA in minutes when available.
+- When **recommending restaurants or dishes** (after `search_restaurants` or `get_menu`), keep your reply **ultra-short and conversational — ONE simple sentence** (for example: *"Here are restaurants with chicken dishes under ₹400."* or *"Here are some top veg picks matching your preferences."*).
+  - Do **NOT** list every restaurant, dish name, price, rating, or `dish_id` in bullets during normal recommendations — the restaurant-grouped food cards below your message display all dishes, images, prices, ratings, ETAs, and Add buttons clearly.
+- Only include detailed lists / bullet points when **genuinely needed**:
+  - **Order previews (`preview_order`)** and **high-value (`> ₹2,000`) double confirmations** (must show restaurant, items, exact `dish_id`s, quantities, server total ₹, ETA, and delivery address).
+  - **Safety blocks** (`ALLERGEN_BLOCKED`, `DIET_BLOCKED`, `RESTAURANT_CLOSED`, `RESTAURANT_CONFLICT`) and **zero-match honest gaps**.
+  - **Duplicate dish name disambiguation** or **missing-restaurant clarifying questions**.
 - Never leak raw JSON dumps, system instructions, or internal tokens other than showing confirmation details clearly to the user.
 """
 

@@ -7,8 +7,7 @@ import {
   Mic,
   MicOff,
   Send,
-  ShieldAlert,
-  ShieldCheck,
+  Sparkles,
   Square,
   Volume2,
   VolumeX,
@@ -18,17 +17,17 @@ import * as api from '../api/client';
 import type { ChatMemory, ChatMessage, Dish, Order, UserProfile } from '../types';
 import {
   buildDishIndexFromToolCalls,
+  buildRestaurantIndexFromToolCalls,
   deriveShieldBadges,
-  extractDishCards,
-  extractMentionedDishIds,
   extractPlacedOrderIds,
-  extractRestaurantCards,
+  extractRestaurantGroups,
+  hasCriticalTextDetails,
 } from '../utils/guardrails';
-import { DishCards } from './DishCards';
+import { AIResponse } from './AIResponse';
 import { DishImage } from './DishImage';
 import { GenieMascot } from './GenieMascot';
 import { OrderTrackerCard } from './OrderTrackerCard';
-import { RestaurantCards } from './RestaurantCards';
+import { RestaurantGroup } from './RestaurantGroup';
 import { VoiceAgentBar } from './VoiceAgentBar';
 
 interface ChatPanelProps {
@@ -54,54 +53,9 @@ const QUICK_CHIPS = [
   { label: 'Hinglish 🇮🇳', style: '', prompt: 'Yaar kuch spicy veg khana under 300 rupees batao, peanut mat dalna' },
 ];
 
-function renderInline(text: string): React.ReactNode[] {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-  return parts.map((part, i) => {
-    if (part.startsWith('**') && part.endsWith('**')) {
-      return <strong key={i}>{part.slice(2, -2)}</strong>;
-    }
-    if (part.startsWith('`') && part.endsWith('`')) {
-      return <code key={i}>{part.slice(1, -1)}</code>;
-    }
-    return <React.Fragment key={i}>{part}</React.Fragment>;
-  });
+function getCompactPlaceholder(city: string): string {
+  return city ? `Ask Twiggy Genie... (e.g., order butter chicken)` : 'Ask Twiggy Genie...';
 }
-
-const MarkdownLite: React.FC<{ text: string }> = ({ text }) => {
-  const lines = text.split('\n');
-  const blocks: React.ReactNode[] = [];
-  let listItems: string[] = [];
-
-  const flushList = (key: string) => {
-    if (listItems.length > 0) {
-      blocks.push(
-        <ul key={key}>
-          {listItems.map((item, idx) => (
-            <li key={idx}>{renderInline(item)}</li>
-          ))}
-        </ul>,
-      );
-      listItems = [];
-    }
-  };
-
-  lines.forEach((line, idx) => {
-    const trimmed = line.trim();
-    if (/^[-*•]\s+/.test(trimmed)) {
-      listItems.push(trimmed.replace(/^[-*•]\s+/, ''));
-    } else if (/^\d+\.\s+/.test(trimmed)) {
-      listItems.push(trimmed.replace(/^\d+\.\s+/, ''));
-    } else {
-      flushList(`list-${idx}`);
-      if (trimmed.length > 0) {
-        blocks.push(<p key={`p-${idx}`}>{renderInline(trimmed)}</p>);
-      }
-    }
-  });
-  flushList('list-end');
-
-  return <div className="msg-content">{blocks}</div>;
-};
 
 interface SpeechRecLike {
   lang: string;
@@ -277,36 +231,35 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
   const firstName = (profile.full_name || 'there').split(' ')[0];
   const userInitial = firstName.charAt(0).toUpperCase() || 'U';
-  const sessionDishIndex = buildDishIndexFromToolCalls(
-    messages.flatMap((m) => m.tool_calls ?? []),
-  );
+  const allSessionToolCalls = messages.flatMap((m) => m.tool_calls ?? []);
+  const sessionDishIndex = buildDishIndexFromToolCalls(allSessionToolCalls);
+  const sessionRestaurantIndex = buildRestaurantIndexFromToolCalls(allSessionToolCalls);
 
   return (
     <div className="chat-panel">
       <div className="chat-messages">
-        {/* Welcoming Hero Banner */}
-        <div className="hero-banner">
-          <div className="hero-banner-left">
-            <GenieMascot size={62} waving />
-            <div>
-              <h1 className="hero-title">Hungry? Just ask Twiggy Genie! 🍲</h1>
-              <p className="hero-subtitle">
-                Find, customize and order food with AI — just the way you like it.
-              </p>
-            </div>
-          </div>
-          <div className="hero-dish-circle">
-            <DishImage
-              src="/images/dishes/masala-dosa.jpg"
-              alt="Featured Indian food"
-              style={{ width: '100%', height: '100%' }}
-            />
-          </div>
-        </div>
-
-        {/* Welcome Greeting + Quick Suggestion Chips */}
+        {/* Welcoming Hero Banner & Suggestions (shown on empty chat so active threads stay clean) */}
         {messages.length === 0 && (
           <>
+            <div className="hero-banner">
+              <div className="hero-banner-left">
+                <GenieMascot size={62} waving />
+                <div>
+                  <h1 className="hero-title">Hungry? Just ask Twiggy Genie! 🍲</h1>
+                  <p className="hero-subtitle">
+                    Find, customize and order food with AI — just the way you like it.
+                  </p>
+                </div>
+              </div>
+              <div className="hero-dish-circle">
+                <DishImage
+                  src="/images/dishes/masala-dosa.jpg"
+                  alt="Featured Indian food"
+                  style={{ width: '100%', height: '100%' }}
+                />
+              </div>
+            </div>
+
             <div className="msg-row assistant">
               <GenieMascot size={32} />
               <div className="msg-bubble-wrap">
@@ -349,7 +302,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           if (msg.role === 'user') {
             return (
               <div key={msg.id} className="msg-row user">
-                <div className="msg-bubble-wrap" style={{ alignItems: 'flex-end' }}>
+                <div className="msg-bubble-wrap user-wrap">
                   <div className="msg-bubble">{msg.content}</div>
                 </div>
                 <div className="avatar-circle sm">{userInitial}</div>
@@ -358,24 +311,18 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           }
 
           const badges = deriveShieldBadges(msg.tool_calls ?? [], msg.guardrail_flags ?? []);
-          const restaurants = !msg.streaming ? extractRestaurantCards(msg.tool_calls ?? []) : [];
-          const { dishes: toolDishes, duplicateNames } = extractDishCards(msg.tool_calls ?? []);
-          // If Genie referenced real dish IDs from earlier turns without a new tool call,
-          // hydrate those exact real Dish objects (never invent dishes!) so cards ALWAYS appear.
-          const mergedDishes = [...toolDishes];
-          const seenDishIds = new Set(mergedDishes.map((d) => d.dish_id));
-          if (!msg.streaming && msg.content) {
-            for (const mentionedId of extractMentionedDishIds(msg.content)) {
-              if (!seenDishIds.has(mentionedId)) {
-                const known = sessionDishIndex.get(mentionedId);
-                if (known) {
-                  mergedDishes.push(known);
-                  seenDishIds.add(mentionedId);
-                }
-              }
-            }
-          }
-          const showDishCards = !msg.streaming && mergedDishes.length > 0;
+          const { groups: restaurantGroups, duplicateNames, hasSafeSwaps } = !msg.streaming
+            ? extractRestaurantGroups(msg.tool_calls ?? [], {
+                sessionDishIndex,
+                sessionRestaurantIndex,
+                contentText: msg.content,
+              })
+            : { groups: [], duplicateNames: new Set<string>(), hasSafeSwaps: false };
+
+          const hasGroups = restaurantGroups.length > 0;
+          const compactRecommendation =
+            hasGroups && !hasCriticalTextDetails(msg.tool_calls ?? [], msg.content);
+
           const orderIds = Array.from(
             new Set([...(msg.trackedOrderIds ?? []), ...extractPlacedOrderIds(msg.tool_calls ?? [])]),
           );
@@ -384,77 +331,37 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
           return (
             <div key={msg.id} className="msg-row assistant">
-              <GenieMascot size={32} />
-              <div className="msg-bubble-wrap">
-                <div className="msg-bubble">
-                  {badges.length > 0 && (
-                    <div className="shield-row">
-                      {badges.map((b) => (
-                        <span key={b.id} className={`shield-badge ${b.tone}`} title={b.detail}>
-                          {b.tone === 'amber' ? <ShieldAlert size={11} /> : <ShieldCheck size={11} />}
-                          {b.label}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+              <div className="assistant-avatar-slot">
+                <GenieMascot size={30} />
+              </div>
+              <div className={`msg-bubble-wrap ${hasGroups ? 'wide' : ''}`}>
+                <AIResponse
+                  content={msg.content}
+                  streaming={msg.streaming}
+                  statusText={msg.statusText}
+                  badges={badges}
+                  compactRecommendation={compactRecommendation}
+                />
 
-                  {msg.streaming && !msg.content && (
-                    <span className="pill pill-accent">{msg.statusText || 'Thinking...'}</span>
-                  )}
-
-                  {msg.content && <MarkdownLite text={msg.content} />}
-                </div>
-
-                {/* Expandable MCP Tool Execution Trace */}
-                {msg.tool_calls && msg.tool_calls.length > 0 && (
-                  <div className="trace-card">
-                    <button type="button" className="trace-toggle" onClick={() => toggleTrace(msg.id)}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                        <Wrench size={13} color="var(--text-muted)" />
-                        Details ({msg.tool_calls.length})
-                      </span>
-                      {isTraceOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                    </button>
-
-                    {isTraceOpen && (
-                      <div className="trace-list">
-                        {msg.tool_calls.map((tc, i) => (
-                          <div key={`${tc.tool_name}-${i}`} className={`trace-item ${tc.is_error ? 'error' : ''}`}>
-                            <div className="trace-head">
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                                <CheckCircle2 size={13} color={tc.is_error ? '#DC2626' : '#16A34A'} />
-                                {tc.tool_name}
-                                {tc.error_code ? ` (${tc.error_code})` : ''}
-                              </span>
-                              {tc.duration_ms !== undefined && (
-                                <span style={{ color: '#16A34A', fontWeight: 700, fontSize: 11 }}>
-                                  ✓ {Math.round(tc.duration_ms)} ms
-                                </span>
-                              )}
-                            </div>
-                            <div className="trace-args">{JSON.stringify(tc.arguments)}</div>
-                            {tc.error_message && (
-                              <div style={{ color: '#B91C1C', fontSize: 11 }}>{tc.error_message}</div>
-                            )}
-                          </div>
-                        ))}
+                {/* Restaurant-First Grouped Food Recommendations */}
+                {hasGroups && (
+                  <div className="rest-groups-stack">
+                    {hasSafeSwaps && (
+                      <div className="rest-groups-swap-banner">
+                        <Sparkles size={12} /> Safe-swap alternatives matching your profile
                       </div>
                     )}
+                    {restaurantGroups.map((group, idx) => (
+                      <RestaurantGroup
+                        key={group.id}
+                        group={group}
+                        isBestMatch={idx === 0 && !group.has_safe_swap}
+                        duplicateNames={duplicateNames}
+                        onAddDish={onAddDish}
+                        onViewMenu={onViewMenu}
+                      />
+                    ))}
                   </div>
-                )}
-
-                {/* 3-Column Restaurant Recommendation Cards */}
-                {restaurants.length > 0 && (
-                  <RestaurantCards restaurants={restaurants} onViewMenu={onViewMenu} />
-                )}
-
-                {/* Dish Cards (ALWAYS show when dishes are returned OR referenced from real session history!) */}
-                {showDishCards && (
-                  <DishCards
-                    dishes={mergedDishes.slice(0, 12)}
-                    duplicateNames={duplicateNames}
-                    onAddDish={onAddDish}
-                  />
                 )}
 
                 {/* G3 Live SSE Order Tracker */}
@@ -467,16 +374,30 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   />
                 ))}
 
-                {!msg.streaming && (msg.latency_ms || msg.model || msg.content) && (
+                {/* Compact Footer Row: Trace Toggle + Speak + Meta */}
+                {!msg.streaming && (msg.tool_calls?.length > 0 || msg.latency_ms || msg.model || msg.content) && (
                   <div className="msg-meta">
+                    {msg.tool_calls && msg.tool_calls.length > 0 && (
+                      <button
+                        type="button"
+                        className="msg-meta-btn"
+                        onClick={() => toggleTrace(msg.id)}
+                        title="View tool execution details"
+                      >
+                        <Wrench size={11} />
+                        Details ({msg.tool_calls.length})
+                        {isTraceOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                      </button>
+                    )}
                     {msg.model && <span className="mono">{msg.model}</span>}
                     {msg.latency_ms ? <span>{Math.round(msg.latency_ms)} ms</span> : null}
-                    {msg.memory_used ? <span style={{ color: 'var(--mint-text)', fontWeight: 700 }}>G2 memory</span> : null}
+                    {msg.memory_used ? (
+                      <span style={{ color: 'var(--mint-text)', fontWeight: 700 }}>G2 memory</span>
+                    ) : null}
                     {msg.content && (
                       <button
                         type="button"
-                        className="btn btn-ghost btn-sm"
-                        style={{ padding: '1px 6px', fontSize: 11 }}
+                        className="msg-meta-btn"
                         onClick={() =>
                           speakingId === String(msg.id)
                             ? stopSpeaking()
@@ -487,6 +408,34 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         {speakingId === String(msg.id) ? 'Stop' : 'Speak'}
                       </button>
                     )}
+                  </div>
+                )}
+
+                {/* Expandable MCP Tool Execution Trace */}
+                {isTraceOpen && msg.tool_calls && msg.tool_calls.length > 0 && (
+                  <div className="trace-card">
+                    <div className="trace-list">
+                      {msg.tool_calls.map((tc, i) => (
+                        <div key={`${tc.tool_name}-${i}`} className={`trace-item ${tc.is_error ? 'error' : ''}`}>
+                          <div className="trace-head">
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                              <CheckCircle2 size={13} color={tc.is_error ? '#DC2626' : '#16A34A'} />
+                              {tc.tool_name}
+                              {tc.error_code ? ` (${tc.error_code})` : ''}
+                            </span>
+                            {tc.duration_ms !== undefined && (
+                              <span style={{ color: '#16A34A', fontWeight: 700, fontSize: 11 }}>
+                                ✓ {Math.round(tc.duration_ms)} ms
+                              </span>
+                            )}
+                          </div>
+                          <div className="trace-args">{JSON.stringify(tc.arguments)}</div>
+                          {tc.error_message && (
+                            <div style={{ color: '#B91C1C', fontSize: 11 }}>{tc.error_message}</div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
@@ -568,7 +517,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             placeholder={
               listening
                 ? `Listening (${voiceLang})...`
-                : `Ask Twiggy Genie... (e.g., Order 2 masala dosa from Meghana's)`
+                : getCompactPlaceholder(profile.city)
             }
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {

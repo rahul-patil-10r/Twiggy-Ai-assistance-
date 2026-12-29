@@ -389,7 +389,7 @@ export const CartPanel: React.FC<CartPanelProps> = ({
                   <MapPin size={12} /> {splitPreview.delivery_address}
                 </div>
                 {splitPreview.previews.map((p) => (
-                  <div key={p.confirmation_id} style={{ background: '#FFFFFF', borderRadius: 10, padding: 8, border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div key={p.confirmation_id} style={{ background: 'var(--bg)', borderRadius: 10, padding: 8, border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 4 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 12 }}>
                       <span>{p.restaurant_name}</span>
                       <span>₹{p.total_amount}</span>

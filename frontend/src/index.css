@@ -2574,3 +2574,744 @@ body.christmas-night-theme .logout-confirm-box {
     font-size: 18px;
   }
 }
+
+/* ==========================================================================
+   Restaurant-First Grouping & Food-First Dish Cards (Reference Design)
+   ========================================================================== */
+
+.assistant-avatar-slot {
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+
+.msg-bubble-wrap.wide {
+  max-width: 94%;
+  width: 100%;
+}
+
+.msg-bubble-wrap.user-wrap {
+  align-items: flex-end;
+  max-width: 78%;
+}
+
+.msg-row.user .msg-bubble {
+  padding: 7px 14px;
+  font-size: 13px;
+  border-radius: 16px;
+}
+
+/* Compact AI Response Bubble */
+.ai-response-bubble {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 5px;
+  align-self: flex-start;
+  max-width: 100%;
+  background: var(--blue-soft);
+  border: 1px solid var(--blue-light);
+  border-radius: 12px;
+  padding: 9px 14px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.48;
+}
+
+.ai-response-bubble.compact {
+  padding: 6px 13px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.ai-response-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.ai-response-short-row {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ai-response-short-text {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.ai-response-more-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: #0284C7;
+  cursor: pointer;
+}
+
+.ai-response-more-btn.inline {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.shield-row.compact {
+  margin-bottom: 1px;
+  gap: 4px;
+}
+
+/* Compact Message Meta Bar */
+.msg-meta {
+  gap: 9px;
+  font-size: 10.5px;
+  padding-left: 2px;
+  opacity: 0.78;
+}
+
+.msg-meta:hover {
+  opacity: 1;
+}
+
+.msg-meta-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.msg-meta-btn:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+/* Stack of Restaurant Sections */
+.rest-groups-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  width: 100%;
+  margin-top: 2px;
+}
+
+.rest-groups-swap-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--mint-text);
+  background: var(--mint);
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+/* Outer Restaurant Card */
+.rest-group {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.rest-group:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow);
+}
+
+.rest-group.best {
+  border-color: #EAB308;
+}
+
+.rest-group.swap {
+  border-color: #6EE7B7;
+}
+
+/* Compact Restaurant Header */
+.rest-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rest-header-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.rest-header-thumb {
+  width: 44px;
+  height: 28px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  background: #1E293B;
+}
+
+.rest-header-info {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.rest-header-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 210px;
+}
+
+.rest-header-best {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--yellow);
+  color: #1E293B;
+  white-space: nowrap;
+}
+
+.rest-header-closed {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #DC2626;
+  color: #FFFFFF;
+  white-space: nowrap;
+}
+
+.rest-header-cuisine {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.rest-header-divider {
+  font-size: 11px;
+  color: var(--border-strong);
+  user-select: none;
+}
+
+.rest-header-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #D97706;
+  white-space: nowrap;
+}
+
+.rest-header-eta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.rest-header-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.rest-header-menu-btn:hover {
+  background: var(--yellow);
+  border-color: var(--yellow);
+  color: #0F172A;
+}
+
+.rest-group-dup-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #B45309;
+  margin-top: -2px;
+}
+
+/* Horizontal Grid of Dish Cards inside each Restaurant */
+.rest-group-dishes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Food-First Dish Card */
+.food-dish-card {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #0F172A;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.food-dish-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(250, 204, 21, 0.55);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+}
+
+.food-dish-card.swap {
+  border-color: rgba(52, 211, 153, 0.65);
+}
+
+.food-dish-card.duplicate {
+  border-color: rgba(251, 191, 36, 0.72);
+}
+
+.food-dish-card.unsafe {
+  border-color: rgba(248, 113, 113, 0.72);
+}
+
+.food-dish-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: #1E293B;
+}
+
+.food-dish-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.26s ease;
+}
+
+.food-dish-card:hover .food-dish-img {
+  transform: scale(1.045);
+}
+
+/* Top-Left Minimal Indicators */
+.food-dish-top-left {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  max-width: calc(100% - 76px);
+  z-index: 2;
+}
+
+.food-dish-veg-chip {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: rgba(9, 14, 28, 0.74);
+  backdrop-filter: blur(6px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.food-dish-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-transform: capitalize;
+  backdrop-filter: blur(6px);
+  background: rgba(9, 14, 28, 0.78);
+  color: #F8FAFC;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.food-dish-badge.swap,
+.food-dish-badge.jain {
+  background: rgba(6, 78, 59, 0.88);
+  color: #A7F3D0;
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
+.food-dish-badge.allergen {
+  background: rgba(120, 53, 15, 0.86);
+  color: #FDE68A;
+  border-color: rgba(251, 191, 36, 0.42);
+}
+
+.food-dish-badge.dup {
+  font-family: var(--font-mono);
+  background: rgba(30, 58, 138, 0.88);
+  color: #BFDBFE;
+  border-color: rgba(96, 165, 250, 0.45);
+}
+
+.food-dish-badge.unsafe {
+  background: rgba(127, 29, 29, 0.92);
+  color: #FECACA;
+  border-color: rgba(248, 113, 113, 0.55);
+}
+
+/* Top-Right Sleek Add Button */
+.food-dish-add-btn {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(9, 14, 28, 0.72);
+  backdrop-filter: blur(8px);
+  color: #F8FAFC;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+
+.food-dish-add-btn:hover:not(:disabled) {
+  background: #FACC15;
+  border-color: #FDE047;
+  color: #0F172A;
+  transform: scale(1.04);
+}
+
+.food-dish-add-btn.added {
+  background: #16A34A;
+  border-color: #4ADE80;
+  color: #FFFFFF;
+}
+
+.food-dish-add-btn.unsafe {
+  background: rgba(153, 27, 27, 0.88);
+  border-color: rgba(248, 113, 113, 0.6);
+  color: #FEE2E2;
+}
+
+/* Bottom Gradient Overlay with Dish Name + Gold Price */
+.food-dish-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 26px 10px 8px;
+  background: linear-gradient(
+    to top,
+    rgba(6, 10, 22, 0.94) 0%,
+    rgba(6, 10, 22, 0.62) 55%,
+    rgba(6, 10, 22, 0) 100%
+  );
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.food-dish-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #FFFFFF;
+  line-height: 1.25;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.food-dish-price {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #FACC15;
+  line-height: 1.1;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.food-dish-safety-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  background: rgba(127, 29, 29, 0.92);
+  color: #FECACA;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+/* Dark Theme Polish — Matches Reference Image Faithfully */
+body.christmas-night-theme .ai-response-bubble {
+  background: rgba(20, 31, 56, 0.88);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #F1F5F9;
+}
+
+body.christmas-night-theme .ai-response-short-text {
+  color: #F1F5F9;
+}
+
+body.christmas-night-theme .ai-response-more-btn {
+  color: #FACC15;
+}
+
+body.christmas-night-theme .msg-row.user .msg-bubble {
+  background: linear-gradient(135deg, #5C2234, #4A1C2A) !important;
+  border-color: rgba(244, 114, 182, 0.24) !important;
+  color: #FCE7F3;
+}
+
+body.christmas-night-theme .rest-group {
+  background: rgba(13, 21, 39, 0.92);
+  border-color: rgba(148, 163, 184, 0.2);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+body.christmas-night-theme .rest-group:hover {
+  border-color: rgba(250, 204, 21, 0.36);
+}
+
+body.christmas-night-theme .rest-group.best {
+  border-color: rgba(148, 163, 184, 0.34);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.34);
+}
+
+body.christmas-night-theme .rest-group.best:hover {
+  border-color: rgba(250, 204, 21, 0.48);
+}
+
+body.christmas-night-theme .rest-header-thumb {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+body.christmas-night-theme .rest-header-name {
+  color: #F8FAFC;
+}
+
+body.christmas-night-theme .rest-header-best {
+  background: rgba(250, 204, 21, 0.18);
+  color: #FDE047;
+  border: 1px solid rgba(250, 204, 21, 0.38);
+}
+
+body.christmas-night-theme .rest-header-cuisine {
+  color: #94A3B8;
+}
+
+body.christmas-night-theme .rest-header-divider {
+  color: rgba(148, 163, 184, 0.35);
+}
+
+body.christmas-night-theme .rest-header-rating {
+  color: #FACC15;
+}
+
+body.christmas-night-theme .rest-header-eta {
+  color: #CBD5E1;
+}
+
+body.christmas-night-theme .rest-header-menu-btn {
+  border-color: rgba(148, 163, 184, 0.42);
+  color: #F1F5F9;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+body.christmas-night-theme .rest-header-menu-btn:hover {
+  background: #FACC15;
+  border-color: #FDE047;
+  color: #0F172A;
+}
+
+body.christmas-night-theme .rest-group-dup-note {
+  color: #FCD34D;
+}
+
+body.christmas-night-theme .food-dish-card {
+  border-color: rgba(148, 163, 184, 0.18);
+  background: #0B1221;
+}
+
+body.christmas-night-theme .rest-groups-swap-banner {
+  background: rgba(22, 163, 74, 0.2);
+  color: #86EFAC;
+  border: 1px solid rgba(74, 222, 128, 0.32);
+}
+
+body.christmas-night-theme .msg-meta-btn {
+  color: #94A3B8;
+}
+
+body.christmas-night-theme .msg-meta-btn:hover {
+  color: #F8FAFC;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+body.christmas-night-theme .composer-bar {
+  background: rgba(11, 18, 33, 0.92);
+  border-color: rgba(250, 204, 21, 0.6);
+}
+
+body.christmas-night-theme .chip-btn {
+  background: rgba(19, 32, 58, 0.85);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #E2E8F0;
+}
+
+body.christmas-night-theme .chip-btn:hover {
+  background: rgba(250, 204, 21, 0.16);
+  border-color: rgba(250, 204, 21, 0.45);
+  color: #FEF08A;
+}
+
+/* Fix white-box elements in Dark Mode */
+body.christmas-night-theme .msg-content code {
+  background: rgba(250, 204, 21, 0.14);
+  border-color: rgba(250, 204, 21, 0.34);
+  color: #FDE047;
+}
+
+body.christmas-night-theme .auth-tabs {
+  background: rgba(10, 17, 34, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+body.christmas-night-theme .auth-tab {
+  color: #CBD5E1;
+}
+
+body.christmas-night-theme .auth-tab:hover {
+  color: #FFFFFF;
+}
+
+body.christmas-night-theme .auth-tab.active {
+  background: #FACC15;
+  color: #0F172A;
+}
+
+body.christmas-night-theme .bulk-breakdown {
+  background: rgba(15, 23, 42, 0.78);
+  border-color: rgba(250, 204, 21, 0.32);
+  color: #F1F5F9;
+}
+
+body.christmas-night-theme .rec-rating-pill {
+  background: rgba(10, 17, 34, 0.88);
+  color: #F8FAFC;
+  border: 1px solid rgba(250, 204, 21, 0.3);
+}
+
+body.christmas-night-theme .trace-toggle {
+  background: rgba(19, 32, 58, 0.85);
+  color: #F1F5F9;
+}
+
+body.christmas-night-theme .allergen-chip {
+  background: rgba(19, 32, 58, 0.85);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #CBD5E1;
+}
+
+body.christmas-night-theme .allergen-chip.selected {
+  background: rgba(185, 28, 28, 0.35);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #FECACA;
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 1120px) {
+  .rest-group-dishes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .msg-bubble-wrap.wide {
+    max-width: 100%;
+  }
+
+  .rest-group {
+    padding: 9px 10px 10px;
+  }
+
+  .rest-group-header {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .rest-header-name {
+    max-width: 165px;
+    font-size: 13px;
+  }
+
+  .rest-header-cuisine {
+    display: none;
+  }
+
+  .rest-header-menu-btn {
+    padding: 4px 10px;
+    font-size: 11px;
+  }
+
+  .rest-group-dishes {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    gap: 10px;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .rest-group-dishes > .food-dish-card {
+    flex: 0 0 78%;
+    scroll-snap-align: start;
+  }
+}

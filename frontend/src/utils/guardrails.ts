@@ -220,6 +220,7 @@ export function extractDishCards(toolCalls: ToolCallTrace[]): {
             price: Number(a.price ?? 0),
             prep_minutes: Number(a.prep_minutes ?? 15),
             rating: Number(a.rating ?? 4.0),
+            image_url: typeof a.image_url === 'string' ? a.image_url : null,
             eta_minutes: a.eta_minutes !== null && a.eta_minutes !== undefined ? Number(a.eta_minutes) : null,
             is_safe_for_user: true,
             safety_issues: [],
@@ -290,6 +291,393 @@ export interface RecommendedRestaurantCard {
   has_veg: boolean;
   image_url: string | null;
   matching_dish_count: number;
+}
+
+export interface RestaurantDishGroup {
+  id: string;
+  name: string;
+  cuisine: string;
+  rating: number;
+  is_open: boolean;
+  min_eta_minutes: number | null;
+  price_band: number;
+  image_url: string | null;
+  dishes: Dish[];
+  has_safe_swap: boolean;
+  has_unsafe_dish: boolean;
+}
+
+/** Build a lookup of all real restaurant metadata seen across earlier MCP tool calls. */
+export function buildRestaurantIndexFromToolCalls(
+  allToolCalls: ToolCallTrace[],
+): Map<string, Omit<RestaurantDishGroup, 'dishes' | 'has_safe_swap' | 'has_unsafe_dish'>> {
+  const index = new Map<string, Omit<RestaurantDishGroup, 'dishes' | 'has_safe_swap' | 'has_unsafe_dish'>>();
+  for (const tc of allToolCalls) {
+    const res = tc.result as Record<string, unknown> | undefined;
+    if (!res || typeof res !== 'object') continue;
+
+    const upsert = (obj: Record<string, unknown>) => {
+      const id = typeof obj.id === 'string' ? obj.id : '';
+      if (!id) return;
+      const samples = Array.isArray(obj.sample_dishes) ? (obj.sample_dishes as Dish[]) : [];
+      const firstImg = samples.find((d) => d?.image_url)?.image_url ?? null;
+      const existing = index.get(id);
+      index.set(id, {
+        id,
+        name: typeof obj.name === 'string' ? obj.name : (existing?.name ?? id),
+        cuisine: typeof obj.cuisine === 'string' ? obj.cuisine : (existing?.cuisine ?? ''),
+        rating:
+          obj.rating !== null && obj.rating !== undefined
+            ? Number(obj.rating)
+            : (existing?.rating ?? 0),
+        is_open: obj.is_open !== undefined ? Boolean(obj.is_open) : (existing?.is_open ?? true),
+        min_eta_minutes:
+          obj.min_eta_minutes !== null && obj.min_eta_minutes !== undefined
+            ? Number(obj.min_eta_minutes)
+            : (existing?.min_eta_minutes ?? null),
+        price_band: Math.max(1, Math.min(3, Number(obj.price_band ?? existing?.price_band ?? 2))),
+        image_url: firstImg ?? existing?.image_url ?? null,
+      });
+    };
+
+    if (tc.tool_name === 'search_restaurants' && Array.isArray(res.restaurants)) {
+      for (const r of res.restaurants) {
+        if (r && typeof r === 'object') upsert(r as Record<string, unknown>);
+      }
+    }
+    if (tc.tool_name === 'get_menu' && res.restaurant && typeof res.restaurant === 'object') {
+      upsert(res.restaurant as Record<string, unknown>);
+    }
+  }
+  return index;
+}
+
+/**
+ * Group dishes strictly by `restaurant_id` (never by restaurant name) across
+ * `search_restaurants`, `get_menu`, `safe_alternatives`, and real dish IDs
+ * hydrated from earlier session tool calls. Empty restaurants are omitted.
+ */
+export function extractRestaurantGroups(
+  toolCalls: ToolCallTrace[],
+  options?: {
+    sessionDishIndex?: Map<string, Dish>;
+    sessionRestaurantIndex?: Map<string, Omit<RestaurantDishGroup, 'dishes' | 'has_safe_swap' | 'has_unsafe_dish'>>;
+    contentText?: string;
+    maxRestaurants?: number;
+    maxDishesPerRestaurant?: number;
+  },
+): {
+  groups: RestaurantDishGroup[];
+  duplicateNames: Set<string>;
+  hasSafeSwaps: boolean;
+} {
+  const maxRestaurants = options?.maxRestaurants ?? 6;
+  const maxDishesPerRestaurant = options?.maxDishesPerRestaurant ?? 6;
+  const restIndex = options?.sessionRestaurantIndex;
+  const dishIndex = options?.sessionDishIndex;
+
+  const groupsById = new Map<string, RestaurantDishGroup>();
+  const seenDishIdsByRest = new Map<string, Set<string>>();
+  const globalSeenDishIds = new Set<string>();
+  const orderOfAppearance: string[] = [];
+
+  const ensureGroup = (
+    restaurantId: string,
+    meta?: Partial<Omit<RestaurantDishGroup, 'dishes' | 'has_safe_swap' | 'has_unsafe_dish'>>,
+  ): RestaurantDishGroup | null => {
+    const rid = restaurantId.trim();
+    if (!rid) return null;
+    const existing = groupsById.get(rid);
+    if (existing) {
+      if (meta?.name && existing.name === rid) existing.name = meta.name;
+      if (meta?.cuisine && !existing.cuisine) existing.cuisine = meta.cuisine;
+      if (meta?.rating && !existing.rating) existing.rating = meta.rating;
+      if (meta?.min_eta_minutes !== null && meta?.min_eta_minutes !== undefined && existing.min_eta_minutes === null) {
+        existing.min_eta_minutes = meta.min_eta_minutes;
+      }
+      if (meta?.image_url && !existing.image_url) existing.image_url = meta.image_url;
+      if (meta?.is_open !== undefined) existing.is_open = meta.is_open;
+      return existing;
+    }
+
+    const fallbackMeta = restIndex?.get(rid);
+    const group: RestaurantDishGroup = {
+      id: rid,
+      name: meta?.name ?? fallbackMeta?.name ?? rid,
+      cuisine: meta?.cuisine ?? fallbackMeta?.cuisine ?? '',
+      rating: meta?.rating ?? fallbackMeta?.rating ?? 0,
+      is_open: meta?.is_open ?? fallbackMeta?.is_open ?? true,
+      min_eta_minutes: meta?.min_eta_minutes ?? fallbackMeta?.min_eta_minutes ?? null,
+      price_band: meta?.price_band ?? fallbackMeta?.price_band ?? 2,
+      image_url: meta?.image_url ?? fallbackMeta?.image_url ?? null,
+      dishes: [],
+      has_safe_swap: false,
+      has_unsafe_dish: false,
+    };
+    groupsById.set(rid, group);
+    seenDishIdsByRest.set(rid, new Set());
+    orderOfAppearance.push(rid);
+    return group;
+  };
+
+  const addDishToGroup = (group: RestaurantDishGroup, dish: Dish) => {
+    if (!dish.dish_id) return;
+    const seen = seenDishIdsByRest.get(group.id)!;
+    if (seen.has(dish.dish_id)) return;
+    if (group.dishes.length >= maxDishesPerRestaurant) return;
+
+    seen.add(dish.dish_id);
+    globalSeenDishIds.add(dish.dish_id);
+
+    const enriched: Dish = {
+      ...dish,
+      restaurant_id: group.id,
+      restaurant_name: group.name || dish.restaurant_name,
+      cuisine: group.cuisine || dish.cuisine,
+    };
+    group.dishes.push(enriched);
+    if (!group.image_url && enriched.image_url) group.image_url = enriched.image_url;
+    if (group.min_eta_minutes === null && enriched.eta_minutes !== null && enriched.eta_minutes !== undefined) {
+      group.min_eta_minutes = enriched.eta_minutes;
+    }
+    if (enriched.is_safe_swap) group.has_safe_swap = true;
+    if (enriched.is_safe_for_user === false) group.has_unsafe_dish = true;
+  };
+
+  for (const tc of toolCalls) {
+    const res = tc.result as Record<string, unknown> | undefined;
+    if (!res || typeof res !== 'object') continue;
+
+    if (tc.tool_name === 'search_restaurants' && !tc.is_error && Array.isArray(res.restaurants)) {
+      for (const r of res.restaurants) {
+        if (!r || typeof r !== 'object') continue;
+        const obj = r as Record<string, unknown>;
+        const rid = typeof obj.id === 'string' ? obj.id : '';
+        if (!rid) continue;
+        const samples = Array.isArray(obj.sample_dishes) ? (obj.sample_dishes as Dish[]) : [];
+        if (samples.length === 0) continue; // skip restaurants without matching dishes
+        const firstImg = samples.find((d) => d?.image_url)?.image_url ?? null;
+        const group = ensureGroup(rid, {
+          name: typeof obj.name === 'string' ? obj.name : rid,
+          cuisine: typeof obj.cuisine === 'string' ? obj.cuisine : '',
+          rating: Number(obj.rating ?? 0),
+          is_open: Boolean(obj.is_open ?? true),
+          min_eta_minutes:
+            obj.min_eta_minutes !== null && obj.min_eta_minutes !== undefined
+              ? Number(obj.min_eta_minutes)
+              : null,
+          price_band: Math.max(1, Math.min(3, Number(obj.price_band ?? 2))),
+          image_url: firstImg,
+        });
+        if (!group) continue;
+        for (const d of samples) {
+          if (d && typeof d === 'object' && typeof d.dish_id === 'string') {
+            addDishToGroup(group, d);
+          }
+        }
+      }
+    }
+
+    if (tc.tool_name === 'get_menu' && !tc.is_error && Array.isArray(res.dishes)) {
+      const rest = (res.restaurant && typeof res.restaurant === 'object'
+        ? (res.restaurant as Record<string, unknown>)
+        : undefined);
+      const rid = typeof rest?.id === 'string' ? rest.id : '';
+      if (rid) {
+        const dishesArr = res.dishes as Dish[];
+        const firstImg = dishesArr.find((d) => d?.image_url)?.image_url ?? null;
+        const group = ensureGroup(rid, {
+          name: typeof rest?.name === 'string' ? rest.name : rid,
+          cuisine: typeof rest?.cuisine === 'string' ? rest.cuisine : '',
+          rating: Number(rest?.rating ?? 0),
+          is_open: Boolean(rest?.is_open ?? true),
+          min_eta_minutes:
+            rest?.min_eta_minutes !== null && rest?.min_eta_minutes !== undefined
+              ? Number(rest.min_eta_minutes)
+              : null,
+          price_band: Math.max(1, Math.min(3, Number(rest?.price_band ?? 2))),
+          image_url: firstImg,
+        });
+        if (group) {
+          const sortedMenu = [...dishesArr].sort((a, b) => {
+            if (Boolean(a.is_safe_for_user) !== Boolean(b.is_safe_for_user)) {
+              return a.is_safe_for_user ? -1 : 1;
+            }
+            return a.price - b.price;
+          });
+          for (const d of sortedMenu) {
+            if (d && typeof d === 'object' && typeof d.dish_id === 'string') {
+              addDishToGroup(group, d);
+            }
+          }
+        }
+      }
+    }
+
+    if (Array.isArray(res.safe_alternatives)) {
+      for (const alt of res.safe_alternatives) {
+        if (!alt || typeof alt !== 'object') continue;
+        const a = alt as Record<string, unknown>;
+        if (typeof a.dish_id !== 'string' || typeof a.restaurant_id !== 'string') continue;
+        const group = ensureGroup(a.restaurant_id, {
+          name: typeof a.restaurant_name === 'string' ? a.restaurant_name : a.restaurant_id,
+          cuisine: typeof a.cuisine === 'string' ? a.cuisine : '',
+          rating: Number(a.rating ?? 0),
+          is_open: true,
+          min_eta_minutes:
+            a.eta_minutes !== null && a.eta_minutes !== undefined
+              ? Number(a.eta_minutes)
+              : null,
+          image_url: typeof a.image_url === 'string' ? a.image_url : null,
+        });
+        if (!group) continue;
+        addDishToGroup(group, {
+          dish_id: a.dish_id,
+          restaurant_id: a.restaurant_id,
+          restaurant_name: typeof a.restaurant_name === 'string' ? a.restaurant_name : group.name,
+          cuisine: typeof a.cuisine === 'string' ? a.cuisine : group.cuisine,
+          name: String(a.name ?? ''),
+          veg_type: (a.veg_type as Dish['veg_type']) ?? 'veg',
+          jain_friendly: Boolean(a.jain_friendly),
+          spice_level: Number(a.spice_level ?? 0),
+          allergens: Array.isArray(a.allergens) ? (a.allergens as string[]) : [],
+          price: Number(a.price ?? 0),
+          prep_minutes: Number(a.prep_minutes ?? 15),
+          rating: Number(a.rating ?? 4.0),
+          image_url: typeof a.image_url === 'string' ? a.image_url : null,
+          eta_minutes:
+            a.eta_minutes !== null && a.eta_minutes !== undefined ? Number(a.eta_minutes) : null,
+          is_safe_for_user: true,
+          safety_issues: [],
+          is_safe_swap: true,
+          swap_reason: typeof a.reason === 'string' ? a.reason : undefined,
+        });
+      }
+    }
+  }
+
+  // Hydrate real dishes referenced by dish_id from earlier turns (never invent!)
+  if (options?.contentText && dishIndex) {
+    for (const mentionedId of extractMentionedDishIds(options.contentText)) {
+      if (globalSeenDishIds.has(mentionedId)) continue;
+      const known = dishIndex.get(mentionedId);
+      if (!known || !known.restaurant_id) continue;
+      const group = ensureGroup(known.restaurant_id, {
+        name: known.restaurant_name ?? known.restaurant_id,
+        cuisine: known.cuisine ?? '',
+        image_url: known.image_url ?? null,
+      });
+      if (group) addDishToGroup(group, known);
+    }
+  }
+
+  // Never display empty restaurant sections
+  const nonEmptyGroups = orderOfAppearance
+    .map((id) => groupsById.get(id)!)
+    .filter((g) => g && g.dishes.length > 0);
+
+  // Put safe-swap restaurants first when safety blocks returned alternatives
+  nonEmptyGroups.sort((a, b) => {
+    if (a.has_safe_swap !== b.has_safe_swap) return a.has_safe_swap ? -1 : 1;
+    return 0;
+  });
+
+  const duplicateNames = new Set<string>();
+  const finalGroups = nonEmptyGroups.slice(0, maxRestaurants);
+  for (const g of finalGroups) {
+    const counts = new Map<string, number>();
+    for (const d of g.dishes) {
+      const k = `${g.id}:${d.name.trim().toLowerCase()}`;
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    counts.forEach((count, key) => {
+      if (count > 1) duplicateNames.add(key);
+    });
+  }
+
+  return {
+    groups: finalGroups,
+    duplicateNames,
+    hasSafeSwaps: finalGroups.some((g) => g.has_safe_swap),
+  };
+}
+
+/**
+ * Determine whether an assistant turn contains critical structured content
+ * (order previews, confirmations, safety blocks, or errors) that must never
+ * be shortened.
+ */
+export function hasCriticalTextDetails(
+  toolCalls: ToolCallTrace[],
+  content: string,
+): boolean {
+  for (const tc of toolCalls) {
+    if (
+      tc.tool_name === 'preview_order' ||
+      tc.tool_name === 'place_order' ||
+      tc.tool_name === 'cancel_order' ||
+      tc.tool_name === 'track_order' ||
+      tc.is_error
+    ) {
+      return true;
+    }
+  }
+  const low = content.toLowerCase();
+  if (
+    low.includes('confirm') ||
+    low.includes('confirmation') ||
+    low.includes('₹2,000') ||
+    low.includes('2000') ||
+    low.includes('address') ||
+    low.includes('blocked') ||
+    low.includes('allergen') ||
+    low.includes('closed') ||
+    low.includes('cannot') ||
+    low.includes("couldn't") ||
+    low.includes('sorry') ||
+    low.includes('no exact match') ||
+    low.includes('which ')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Condense verbose bullet-list recommendation replies into a crisp conversational
+ * lead line so the restaurant & dish cards communicate the actual recommendations.
+ */
+export function shortenRecommendationText(text: string): {
+  short: string;
+  wasShortened: boolean;
+} {
+  const cleaned = text.trim();
+  if (!cleaned) return { short: '', wasShortened: false };
+
+  const lines = cleaned
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const hasList = lines.some((l) => /^([-*•]|\d+\.)\s+/.test(l));
+  const firstLine = lines[0].replace(/[:：]\s*$/, '.');
+
+  if (!hasList && cleaned.length <= 135) {
+    return { short: cleaned, wasShortened: false };
+  }
+
+  // Extract first crisp sentence
+  const sentenceMatch = firstLine.match(/^(.+?[.!?])(\s|$)/);
+  const candidate = (sentenceMatch ? sentenceMatch[1] : firstLine)
+    .replace(/\*\*/g, '')
+    .trim();
+
+  if (candidate.length > 0 && candidate.length <= 150) {
+    return { short: candidate, wasShortened: candidate !== cleaned };
+  }
+
+  const trimmed = candidate.slice(0, 128).replace(/\s+\S*$/, '') + '…';
+  return { short: trimmed, wasShortened: true };
 }
 
 export function extractMentionedDishIds(text: string): string[] {

@@ -105,7 +105,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             type="button"
             role="tab"
             aria-selected={mode === 'login'}
-            className={mode === 'login' ? 'active' : ''}
+            className={`auth-tab ${mode === 'login' ? 'active' : ''}`}
             onClick={() => {
               setMode('login');
               setError(null);
@@ -117,7 +117,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             type="button"
             role="tab"
             aria-selected={mode === 'signup'}
-            className={mode === 'signup' ? 'active' : ''}
+            className={`auth-tab ${mode === 'signup' ? 'active' : ''}`}
             onClick={() => {
               setMode('signup');
               setError(null);
